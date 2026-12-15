@@ -25,12 +25,7 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
-          for (const staticFile of [
-            'data.js',
-            'app.js',
-            'firebase-client.js',
-            'firebase-applet-config.json',
-          ]) {
+          for (const staticFile of ['data.js', 'app.js']) {
             const srcFile = path.resolve(__dirname, staticFile);
             const destFile = path.resolve(distDir, staticFile);
             if (fs.existsSync(distDir) && fs.existsSync(srcFile)) {

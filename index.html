@@ -2,7 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#faf9f6" id="meta-theme-color" />
     <title>AniPick</title>
     <meta
       name="description"
@@ -19,8 +20,16 @@
       (function () {
         try {
           var saved = localStorage.getItem("anipick-theme");
+          var isDark = false;
           if (saved === "dark" || saved === "light") {
             document.documentElement.setAttribute("data-theme", saved);
+            isDark = saved === "dark";
+          } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+            isDark = true;
+          }
+          var meta = document.getElementById("meta-theme-color");
+          if (meta) {
+            meta.setAttribute("content", isDark ? "#111317" : "#faf9f6");
           }
         } catch (e) {}
       })();
@@ -48,7 +57,11 @@
             data-tab="discover"
             aria-current="page"
           >
-            Discover
+            <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
+            </svg>
+            <span class="nav-label">Discover</span>
           </a>
           <a
             class="nav-tab"
@@ -56,7 +69,11 @@
             id="tab-feed"
             data-tab="feed"
           >
-            Daily feed
+            <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <polyline points="12 6 12 12 16 14"></polyline>
+            </svg>
+            <span class="nav-label">Daily feed</span>
           </a>
           <a
             class="nav-tab"
@@ -64,7 +81,10 @@
             id="tab-watchlist"
             data-tab="watchlist"
           >
-            Watchlist <span id="watchlist-count" class="tab-count" hidden></span>
+            <svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"></path>
+            </svg>
+            <span class="nav-label">Watchlist <span id="watchlist-count" class="tab-count" hidden></span></span>
           </a>
         </nav>
 
@@ -141,6 +161,8 @@
 
     <main id="main" class="site-main" tabindex="-1">
       <div class="container">
+        <div id="global-notice" class="global-notice" role="status" aria-live="polite" hidden></div>
+
         <section id="view-discover" class="view-section" aria-label="Discover anime">
           <section class="hero-section" aria-labelledby="pick-heading">
             <div id="hero-slot"></div>
@@ -161,8 +183,16 @@
               <button
                 type="button"
                 class="collection-btn"
-                data-collection="curated"
+                data-collection="all"
                 aria-pressed="true"
+              >
+                All anime
+              </button>
+              <button
+                type="button"
+                class="collection-btn"
+                data-collection="curated"
+                aria-pressed="false"
               >
                 Curated
               </button>
@@ -203,7 +233,7 @@
             <div class="controls-bar">
               <div class="controls-top-row">
                 <form id="search-form" class="search-form" role="search">
-                  <label class="search-label" for="search-input">Search anime</label>
+                  <label class="search-label" for="search-input">Search all anime</label>
                   <div class="search-row">
                     <div class="search-input-wrap">
                       <svg
@@ -225,24 +255,50 @@
                         id="search-input"
                         class="search-input"
                         type="search"
-                        placeholder="Filter current list or press Search web for any anime"
+                        placeholder="Search any anime title from the web..."
                         autocomplete="off"
                       />
                     </div>
                     <button type="submit" class="btn-secondary search-submit" id="web-search-btn">
-                      Search web
+                      Search
                     </button>
                   </div>
                 </form>
 
-                <div class="sort-control">
-                  <label class="search-label" for="sort-select">Sort by</label>
-                  <select id="sort-select" class="sort-select">
-                    <option value="default">Featured order</option>
-                    <option value="score">Highest rated</option>
-                    <option value="year-desc">Newest first</option>
-                    <option value="title">Title (A–Z)</option>
-                  </select>
+                <div class="filter-selects-group">
+                  <div class="sort-control" id="type-filter-wrap">
+                    <label class="search-label" for="type-select">Format</label>
+                    <select id="type-select" class="sort-select">
+                      <option value="">All formats</option>
+                      <option value="tv">TV series</option>
+                      <option value="movie">Movies</option>
+                      <option value="ova">OVA</option>
+                      <option value="ona">ONA</option>
+                      <option value="special">Specials</option>
+                      <option value="music">Music</option>
+                    </select>
+                  </div>
+
+                  <div class="sort-control" id="status-filter-wrap">
+                    <label class="search-label" for="status-select">Status</label>
+                    <select id="status-select" class="sort-select">
+                      <option value="">All statuses</option>
+                      <option value="airing">Airing now</option>
+                      <option value="complete">Finished</option>
+                      <option value="upcoming">Upcoming</option>
+                    </select>
+                  </div>
+
+                  <div class="sort-control">
+                    <label class="search-label" for="sort-select">Sort by</label>
+                    <select id="sort-select" class="sort-select">
+                      <option value="default">Most popular</option>
+                      <option value="score">Highest rated</option>
+                      <option value="year-desc">Newest first</option>
+                      <option value="favorites">Most favorited</option>
+                      <option value="title">Title (A–Z)</option>
+                    </select>
+                  </div>
                 </div>
               </div>
 
@@ -252,6 +308,13 @@
                 role="group"
                 aria-label="Filter by genre"
               ></div>
+
+              <div
+                id="letter-rail"
+                class="letter-rail"
+                role="group"
+                aria-label="Browse alphabetically"
+              ></div>
             </div>
 
             <div id="status-banner" class="status-banner" hidden></div>
@@ -259,9 +322,18 @@
             <div id="anime-grid" class="anime-grid" aria-busy="false"></div>
 
             <div id="load-more-wrap" class="load-more-wrap" hidden>
-              <button type="button" class="btn-secondary" id="load-more-btn">
+              <button type="button" class="btn-primary" id="load-more-btn">
                 Load more titles
               </button>
+              <div class="pagination-controls" id="pagination-controls" hidden>
+                <button type="button" class="btn-secondary btn-compact" id="prev-page-btn">
+                  Previous
+                </button>
+                <span class="pagination-status" id="pagination-status">Page 1</span>
+                <button type="button" class="btn-secondary btn-compact" id="next-page-btn">
+                  Next page
+                </button>
+              </div>
             </div>
 
             <div id="empty-state" class="empty-state" hidden>
@@ -365,16 +437,25 @@
         <p class="footer-note">
           AniPick editorial guide. Live catalog data sourced from MyAnimeList via the public Jikan API.
         </p>
+        <button type="button" class="footer-link-btn" id="open-maintenance-btn">
+          System &amp; security
+        </button>
       </div>
     </footer>
 
     <dialog id="detail-dialog" class="detail-dialog" aria-labelledby="dialog-title">
       <div id="dialog-content" class="dialog-panel"></div>
     </dialog>
+
+    <dialog id="maintenance-dialog" class="detail-dialog maintenance-dialog" aria-labelledby="maintenance-title">
+      <div id="maintenance-content" class="dialog-panel"></div>
+    </dialog>
+
     <div id="dialog-backdrop" class="dialog-backdrop" hidden></div>
+    <input type="file" id="import-watchlist-input" accept="application/json,.json" hidden />
 
     <script src="data.js"></script>
-    <script type="module" src="firebase-client.js"></script>
+    <script type="module" src="/src/firebase-client.ts"></script>
     <script src="app.js"></script>
   </body>
 </html>

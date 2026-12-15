@@ -1,11 +1,19 @@
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-app.js';
+import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
 import {
   getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence,
+  inMemoryPersistence,
+  browserPopupRedirectResolver,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
   signOut,
-} from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
+  type Auth,
+  type User,
+} from 'firebase/auth';
 import {
   getFirestore,
   doc,
@@ -20,16 +28,49 @@ import {
   where,
   limit,
   serverTimestamp,
-} from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-firestore.js';
+  type Firestore,
+} from 'firebase/firestore';
+import firebaseConfig from '../firebase-applet-config.json';
 
-const OperationType = {
-  CREATE: 'create',
-  UPDATE: 'update',
-  DELETE: 'delete',
-  LIST: 'list',
-  GET: 'get',
-  WRITE: 'write',
-};
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export interface CloudUserInfo {
+  uid: string;
+  displayName: string;
+  email: string;
+  photoURL: string;
+  emailVerified: boolean;
+}
+
+interface PendingMutation {
+  id: string;
+  kind: 'theme' | 'collection' | 'createWatchlist' | 'updateWatchlist' | 'removeWatchlist';
+  payload: unknown;
+}
 
 /* Blueprint-synchronized constants (verbatim from firebase-blueprint.json) */
 const VALID_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
@@ -38,20 +79,39 @@ const ALLOWED_THEMES = ['light', 'dark', 'system'];
 const ALLOWED_COLLECTIONS = ['curated', 'airing', 'top', 'upcoming', 'movies'];
 const ALLOWED_WATCH_STATUSES = ['plan', 'watching', 'completed', 'dropped'];
 
-let app = null;
-let auth = null;
-let db = null;
-let googleProvider = null;
-let authReady = false;
-let currentUser = null;
+let app: FirebaseApp | null = null;
+let auth: Auth | null = null;
+let db: Firestore | null = null;
+let googleProvider: GoogleAuthProvider | null = null;
 let initialized = false;
-let profileReadyPromise = Promise.resolve();
-const pendingCreates = {};
-const authListeners = [];
+let initError = '';
+let authReady = false;
+let currentUser: User | null = null;
+let profileReadyPromise: Promise<unknown> = Promise.resolve();
+let lastConnectionStatus: 'pending' | 'connected' | 'offline' | 'error' = 'pending';
+const pendingCreates: Record<string, Promise<boolean> | undefined> = {};
+const retryQueue: PendingMutation[] = [];
+const authListeners: Array<(user: CloudUserInfo | null, ready: boolean) => void> = [];
 
-function handleFirestoreError(error, operationType, path) {
+function emitDiagnostic(level: 'info' | 'warn' | 'error', source: string, message: string): void {
+  try {
+    window.dispatchEvent(
+      new CustomEvent('anipick:diagnostic', {
+        detail: { level, source, message, ts: Date.now() },
+      })
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
   const user = auth ? auth.currentUser : null;
-  const errInfo = {
+  const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
       userId: user ? user.uid : null,
@@ -71,10 +131,33 @@ function handleFirestoreError(error, operationType, path) {
     path,
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
+  emitDiagnostic('error', 'firestore', `${operationType} ${path || ''}: ${errInfo.error}`);
   throw new Error(JSON.stringify(errInfo));
 }
 
-function safeHttpsString(value, maxLen) {
+function isTransientNetworkError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return (
+    msg.includes('unavailable') ||
+    msg.includes('network') ||
+    msg.includes('offline') ||
+    msg.includes('deadline-exceeded')
+  );
+}
+
+function enqueueRetry(mutation: PendingMutation): void {
+  const existingIdx = retryQueue.findIndex(
+    (m) => m.id === mutation.id && m.kind === mutation.kind
+  );
+  if (existingIdx !== -1) {
+    retryQueue[existingIdx] = mutation;
+  } else if (retryQueue.length < 30) {
+    retryQueue.push(mutation);
+  }
+  emitDiagnostic('warn', 'self-heal', `Queued ${mutation.kind} for automatic retry on reconnect`);
+}
+
+function safeHttpsString(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') {
     return '';
   }
@@ -85,7 +168,7 @@ function safeHttpsString(value, maxLen) {
   return trimmed.slice(0, maxLen);
 }
 
-function clampInt(value, min, max, fallback) {
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const num = Number(value);
   if (!Number.isFinite(num)) {
     return fallback;
@@ -96,7 +179,7 @@ function clampInt(value, min, max, fallback) {
   return floored;
 }
 
-function clampFloat(value, min, max, fallback) {
+function clampFloat(value: unknown, min: number, max: number, fallback: number): number {
   const num = Number(value);
   if (!Number.isFinite(num)) {
     return fallback;
@@ -105,7 +188,7 @@ function clampFloat(value, min, max, fallback) {
   return Math.round(clamped * 100) / 100;
 }
 
-function sanitizeId(rawId) {
+function sanitizeId(rawId: unknown): string {
   const cleaned = String(rawId || '')
     .trim()
     .replace(/[^a-zA-Z0-9_-]/g, '-')
@@ -113,11 +196,11 @@ function sanitizeId(rawId) {
   return VALID_ID_PATTERN.test(cleaned) ? cleaned : '';
 }
 
-function sanitizeStringArray(arr, maxItems, maxItemLen) {
+function sanitizeStringArray(arr: unknown, maxItems: number, maxItemLen: number): string[] {
   if (!Array.isArray(arr)) {
     return [];
   }
-  const result = [];
+  const result: string[] = [];
   for (let i = 0; i < arr.length && result.length < maxItems; i++) {
     const str = String(arr[i] == null ? '' : arr[i]).trim().slice(0, maxItemLen);
     if (str.length > 0 && result.indexOf(str) === -1) {
@@ -127,24 +210,26 @@ function sanitizeStringArray(arr, maxItems, maxItemLen) {
   return result;
 }
 
-function sanitizeTheme(value) {
-  return ALLOWED_THEMES.includes(value) ? value : 'system';
+function sanitizeTheme(value: unknown): 'light' | 'dark' | 'system' {
+  return ALLOWED_THEMES.includes(String(value)) ? (String(value) as 'light' | 'dark' | 'system') : 'system';
 }
 
-function sanitizeCollection(value) {
-  return ALLOWED_COLLECTIONS.includes(value) ? value : 'curated';
+function sanitizeCollection(value: unknown): string {
+  return ALLOWED_COLLECTIONS.includes(String(value)) ? String(value) : 'curated';
 }
 
-function sanitizeWatchStatus(value) {
-  return ALLOWED_WATCH_STATUSES.includes(value) ? value : 'plan';
+function sanitizeWatchStatus(value: unknown): 'plan' | 'watching' | 'completed' | 'dropped' {
+  return ALLOWED_WATCH_STATUSES.includes(String(value))
+    ? (String(value) as 'plan' | 'watching' | 'completed' | 'dropped')
+    : 'plan';
 }
 
-function sanitizeSwatch(value) {
+function sanitizeSwatch(value: unknown): string {
   const str = String(value || '').trim();
   return VALID_SWATCH_PATTERN.test(str) ? str : '#24478F';
 }
 
-function buildUserInfo(user) {
+function buildUserInfo(user: User | null): CloudUserInfo | null {
   if (!user) {
     return null;
   }
@@ -157,7 +242,7 @@ function buildUserInfo(user) {
   };
 }
 
-function notifyAuthListeners() {
+function notifyAuthListeners(): void {
   const info = buildUserInfo(currentUser);
   for (let i = 0; i < authListeners.length; i++) {
     try {
@@ -168,50 +253,93 @@ function notifyAuthListeners() {
   }
 }
 
-async function testConnection() {
+async function testConnection(): Promise<'connected' | 'offline' | 'error'> {
   if (!db) {
-    return;
+    lastConnectionStatus = 'error';
+    return 'error';
   }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
+    lastConnectionStatus = 'connected';
+    emitDiagnostic('info', 'firestore', 'Firestore server connection verified');
+    return 'connected';
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');
+      lastConnectionStatus = 'offline';
+      emitDiagnostic('warn', 'firestore', 'Firestore reported client offline');
+      return 'offline';
     }
+    /* Permission denied on /test/connection still proves live reachability to Firestore rules! */
+    if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('insufficient')) {
+      lastConnectionStatus = 'connected';
+      emitDiagnostic('info', 'firestore', 'Firestore endpoint reachable and security rules active');
+      return 'connected';
+    }
+    lastConnectionStatus = 'error';
+    emitDiagnostic('warn', 'firestore', `Connection probe error: ${msg}`);
+    return 'error';
   }
 }
 
-async function initFirebase() {
+/* Synchronous, immediate initialization using bundled Firebase SDK & config */
+function initFirebaseSync(): void {
   try {
-    const response = await fetch('./firebase-applet-config.json', {
-      cache: 'no-store',
-    });
-    if (!response.ok) {
-      throw new Error('Firebase config unavailable');
-    }
-    const cfg = await response.json();
-    if (!cfg || !cfg.apiKey || !cfg.projectId || cfg.projectId === 'remixed-project-id') {
-      throw new Error('Firebase config incomplete');
+    if (
+      !firebaseConfig ||
+      !firebaseConfig.apiKey ||
+      !firebaseConfig.projectId ||
+      firebaseConfig.projectId === 'remixed-project-id'
+    ) {
+      throw new Error('Firebase configuration is incomplete.');
     }
 
-    app = initializeApp(cfg);
-    auth = getAuth(app);
-    /* CRITICAL: Always pass cfg.firestoreDatabaseId explicitly */
-    db = getFirestore(app, cfg.firestoreDatabaseId);
+    app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+
+    /* Self-healing Auth initialization: resilient persistence cascade for mobile & embedded iframes */
+    try {
+      auth = initializeAuth(app, {
+        persistence: [
+          indexedDBLocalPersistence,
+          browserLocalPersistence,
+          browserSessionPersistence,
+          inMemoryPersistence,
+        ],
+        popupRedirectResolver: browserPopupRedirectResolver,
+      });
+    } catch {
+      auth = getAuth(app);
+    }
+
+    /* CRITICAL: Always pass firebaseConfig.firestoreDatabaseId explicitly */
+    db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
     googleProvider = new GoogleAuthProvider();
     googleProvider.setCustomParameters({ prompt: 'select_account' });
     initialized = true;
+    initError = '';
 
-    testConnection();
+    emitDiagnostic('info', 'firebase', `Firebase initialized (${firebaseConfig.projectId})`);
+
+    if (typeof window !== 'undefined') {
+      testConnection();
+    }
 
     onAuthStateChanged(auth, (user) => {
       currentUser = user || null;
       profileReadyPromise = Promise.resolve();
       authReady = true;
+      emitDiagnostic(
+        'info',
+        'auth',
+        user ? `Signed in (${user.uid.slice(0, 6)}...)` : 'Signed out (guest mode)'
+      );
       notifyAuthListeners();
     });
   } catch (err) {
-    console.warn('AniPick cloud sync unavailable; falling back to local browser storage.', err);
+    initError = err instanceof Error ? err.message : String(err);
+    console.warn('AniPick Firebase initialization issue:', err);
+    emitDiagnostic('error', 'firebase', `Init error: ${initError}`);
     initialized = false;
     authReady = true;
     currentUser = null;
@@ -219,22 +347,38 @@ async function initFirebase() {
   }
 }
 
-async function signInWithGoogle() {
+/* Call signInWithPopup directly in the user click gesture (no preceding awaits!) */
+function signInWithGoogle(): Promise<CloudUserInfo | null> {
   if (!initialized || !auth || !googleProvider) {
-    throw new Error('Cloud sign-in is not available in this environment.');
+    return Promise.reject(
+      new Error(initError || 'Firebase Authentication is not initialized yet.')
+    );
   }
-  const result = await signInWithPopup(auth, googleProvider);
-  return buildUserInfo(result.user);
+  emitDiagnostic('info', 'auth', 'Opening Google Sign-In popup');
+  return signInWithPopup(auth, googleProvider, browserPopupRedirectResolver)
+    .then((result) => {
+      currentUser = result.user || null;
+      authReady = true;
+      emitDiagnostic('info', 'auth', 'Google Sign-In succeeded');
+      notifyAuthListeners();
+      return buildUserInfo(currentUser);
+    })
+    .catch((err) => {
+      const code = err && typeof err === 'object' && 'code' in err ? String(err.code) : '';
+      emitDiagnostic('warn', 'auth', `Google Sign-In error: ${code || String(err)}`);
+      throw err;
+    });
 }
 
-async function signOutUser() {
+async function signOutUser(): Promise<void> {
   if (!initialized || !auth) {
     return;
   }
+  retryQueue.length = 0;
   await signOut(auth);
 }
 
-async function ensureUserProfile(defaults) {
+async function ensureUserProfile(defaults?: { theme?: string; defaultCollection?: string }) {
   if (!initialized || !db || !auth || !auth.currentUser) {
     return null;
   }
@@ -246,7 +390,7 @@ async function ensureUserProfile(defaults) {
 
   const run = (async () => {
     const path = 'users/' + uid;
-    const profileRef = doc(db, 'users', uid);
+    const profileRef = doc(db!, 'users', uid);
 
     let snap;
     try {
@@ -309,7 +453,7 @@ async function ensureUserProfile(defaults) {
   return run;
 }
 
-async function updateThemePreference(theme) {
+async function updateThemePreference(theme: string): Promise<void> {
   if (!initialized || !db || !auth || !auth.currentUser) {
     return;
   }
@@ -325,11 +469,14 @@ async function updateThemePreference(theme) {
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    if (isTransientNetworkError(error)) {
+      enqueueRetry({ id: 'theme', kind: 'theme', payload: theme });
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
-async function updateDefaultCollectionPreference(collectionKey) {
+async function updateDefaultCollectionPreference(collectionKey: string): Promise<void> {
   if (!initialized || !db || !auth || !auth.currentUser) {
     return;
   }
@@ -345,6 +492,9 @@ async function updateDefaultCollectionPreference(collectionKey) {
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    if (isTransientNetworkError(error)) {
+      enqueueRetry({ id: 'collection', kind: 'collection', payload: collectionKey });
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -365,7 +515,7 @@ async function loadCloudWatchlist() {
       limit(100)
     );
     const snapshot = await getDocs(q);
-    const items = [];
+    const items: Array<Record<string, unknown>> = [];
     snapshot.forEach((docSnap) => {
       const data = docSnap.data();
       items.push({
@@ -392,14 +542,14 @@ async function loadCloudWatchlist() {
             : 0,
       });
     });
-    items.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+    items.sort((a, b) => Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0));
     return items;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, colPath);
   }
 }
 
-async function createWatchlistItem(item) {
+async function createWatchlistItem(item: Record<string, unknown>): Promise<boolean> {
   if (!initialized || !db || !auth || !auth.currentUser) {
     return false;
   }
@@ -414,13 +564,13 @@ async function createWatchlistItem(item) {
     ownerId: uid,
     animeId,
     malId: clampInt(item.malId, 0, 10000000, 0),
-    title: (String(item.title || 'Untitled').trim().slice(0, 200)) || 'Untitled',
-    year: (String(item.year == null ? 'TBA' : item.year).trim().slice(0, 16)) || 'TBA',
-    type: (String(item.type || 'TV').trim().slice(0, 32)) || 'TV',
+    title: String(item.title || 'Untitled').trim().slice(0, 200) || 'Untitled',
+    year: String(item.year == null ? 'TBA' : item.year).trim().slice(0, 16) || 'TBA',
+    type: String(item.type || 'TV').trim().slice(0, 32) || 'TV',
     episodes: clampInt(item.episodes, 0, 5000, 0),
-    status: (String(item.status || 'Finished').trim().slice(0, 32)) || 'Finished',
+    status: String(item.status || 'Finished').trim().slice(0, 32) || 'Finished',
     score: clampFloat(item.score, 0, 10, 0),
-    studio: (String(item.studio || 'Studio TBA').trim().slice(0, 120)) || 'Studio TBA',
+    studio: String(item.studio || 'Studio TBA').trim().slice(0, 120) || 'Studio TBA',
     swatch: sanitizeSwatch(item.swatch),
     imageUrl: safeHttpsString(item.imageUrl || '', 500),
     genres: sanitizeStringArray(item.genres, 8, 40),
@@ -435,9 +585,12 @@ async function createWatchlistItem(item) {
 
   const createPromise = (async () => {
     try {
-      await setDoc(doc(db, 'users', uid, 'watchlist', animeId), payload);
+      await setDoc(doc(db!, 'users', uid, 'watchlist', animeId), payload);
       return true;
     } catch (error) {
+      if (isTransientNetworkError(error)) {
+        enqueueRetry({ id: animeId, kind: 'createWatchlist', payload: item });
+      }
       handleFirestoreError(error, OperationType.CREATE, docPath);
     } finally {
       delete pendingCreates[animeId];
@@ -448,7 +601,10 @@ async function createWatchlistItem(item) {
   return createPromise;
 }
 
-async function updateWatchlistTracking(animeIdRaw, tracking) {
+async function updateWatchlistTracking(
+  animeIdRaw: string,
+  tracking: Record<string, unknown>
+): Promise<boolean> {
   if (!initialized || !db || !auth || !auth.currentUser) {
     return false;
   }
@@ -474,11 +630,14 @@ async function updateWatchlistTracking(animeIdRaw, tracking) {
     await updateDoc(doc(db, 'users', uid, 'watchlist', animeId), patch);
     return true;
   } catch (error) {
+    if (isTransientNetworkError(error)) {
+      enqueueRetry({ id: animeId, kind: 'updateWatchlist', payload: tracking });
+    }
     handleFirestoreError(error, OperationType.UPDATE, docPath);
   }
 }
 
-async function removeWatchlistItem(animeIdRaw) {
+async function removeWatchlistItem(animeIdRaw: string): Promise<boolean> {
   if (!initialized || !db || !auth || !auth.currentUser) {
     return false;
   }
@@ -496,7 +655,54 @@ async function removeWatchlistItem(animeIdRaw) {
     await deleteDoc(doc(db, 'users', uid, 'watchlist', animeId));
     return true;
   } catch (error) {
+    if (isTransientNetworkError(error)) {
+      enqueueRetry({ id: animeId, kind: 'removeWatchlist', payload: null });
+    }
     handleFirestoreError(error, OperationType.DELETE, docPath);
+  }
+}
+
+async function flushRetryQueue(): Promise<{ replayed: number; remaining: number }> {
+  if (!initialized || !auth || !auth.currentUser || retryQueue.length === 0) {
+    return { replayed: 0, remaining: retryQueue.length };
+  }
+  const batch = retryQueue.splice(0, retryQueue.length);
+  let replayed = 0;
+  for (const task of batch) {
+    try {
+      if (task.kind === 'theme') {
+        await updateThemePreference(String(task.payload));
+      } else if (task.kind === 'collection') {
+        await updateDefaultCollectionPreference(String(task.payload));
+      } else if (task.kind === 'createWatchlist') {
+        await createWatchlistItem(task.payload as Record<string, unknown>);
+      } else if (task.kind === 'updateWatchlist') {
+        await updateWatchlistTracking(task.id, task.payload as Record<string, unknown>);
+      } else if (task.kind === 'removeWatchlist') {
+        await removeWatchlistItem(task.id);
+      }
+      replayed++;
+    } catch {
+      /* failed item was re-enqueued if still transient */
+    }
+  }
+  if (replayed > 0) {
+    emitDiagnostic('info', 'self-heal', `Replayed ${replayed} queued cloud update(s)`);
+  }
+  return { replayed, remaining: retryQueue.length };
+}
+
+initFirebaseSync();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    flushRetryQueue();
+  });
+}
+
+declare global {
+  interface Window {
+    AniPickCloud?: Record<string, unknown>;
   }
 }
 
@@ -507,10 +713,25 @@ window.AniPickCloud = {
   isReady() {
     return authReady;
   },
+  getInitError() {
+    return initError;
+  },
+  getDiagnostics() {
+    return {
+      initialized,
+      authReady,
+      connectionStatus: lastConnectionStatus,
+      projectId: firebaseConfig ? firebaseConfig.projectId : '',
+      authDomain: firebaseConfig ? firebaseConfig.authDomain : '',
+      pendingRetries: retryQueue.length,
+    };
+  },
+  checkConnection: testConnection,
+  flushRetryQueue,
   getUser() {
     return buildUserInfo(currentUser);
   },
-  onAuthChange(cb) {
+  onAuthChange(cb: (user: CloudUserInfo | null, ready: boolean) => void) {
     if (typeof cb === 'function') {
       authListeners.push(cb);
       if (authReady) {
@@ -530,4 +751,3 @@ window.AniPickCloud = {
 };
 
 window.dispatchEvent(new CustomEvent('anipick:cloud-ready'));
-initFirebase();

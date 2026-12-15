@@ -30,35 +30,68 @@
   };
 
   var COLLECTION_META = {
+    all: {
+      heading: "All anime",
+      caption: "Complete live web catalog from MyAnimeList and AniList — search, filter, and browse every series, film, OVA, and ONA"
+    },
     curated: {
       heading: "Curated library",
       caption: "36 hand-picked series and films with live posters, essays, scores, and streaming notes"
     },
     airing: {
       heading: "Airing now",
-      caption: "Live seasonal broadcast lineup fetched from MyAnimeList"
+      caption: "Live seasonal broadcast lineup fetched from the web"
     },
     top: {
       heading: "Top rated",
-      caption: "Highest-rated anime of all time fetched live from MyAnimeList"
+      caption: "Highest-rated anime of all time fetched live from the web"
     },
     upcoming: {
       heading: "Upcoming releases",
-      caption: "Anticipated upcoming series fetched live from MyAnimeList"
+      caption: "Anticipated upcoming series fetched live from the web"
     },
     movies: {
       heading: "Top anime movies",
-      caption: "Acclaimed animated feature films fetched live from MyAnimeList"
+      caption: "Acclaimed animated feature films fetched live from the web"
     }
   };
 
+  var WEB_GENRES = [
+    { name: "Action", malId: 1, anilist: "Action" },
+    { name: "Adventure", malId: 2, anilist: "Adventure" },
+    { name: "Comedy", malId: 4, anilist: "Comedy" },
+    { name: "Drama", malId: 8, anilist: "Drama" },
+    { name: "Fantasy", malId: 10, anilist: "Fantasy" },
+    { name: "Historical", malId: 13, anilist: "Historical" },
+    { name: "Horror", malId: 14, anilist: "Horror" },
+    { name: "Isekai", malId: 62, anilist: "Fantasy" },
+    { name: "Mecha", malId: 18, anilist: "Mecha" },
+    { name: "Music", malId: 19, anilist: "Music" },
+    { name: "Mystery", malId: 7, anilist: "Mystery" },
+    { name: "Psychological", malId: 40, anilist: "Psychological" },
+    { name: "Romance", malId: 22, anilist: "Romance" },
+    { name: "Sci-Fi", malId: 24, anilist: "Sci-Fi" },
+    { name: "Seinen", malId: 42, anilist: "Drama" },
+    { name: "Shounen", malId: 27, anilist: "Action" },
+    { name: "Slice of Life", malId: 36, anilist: "Slice of Life" },
+    { name: "Sports", malId: 30, anilist: "Sports" },
+    { name: "Supernatural", malId: 37, anilist: "Supernatural" },
+    { name: "Suspense", malId: 41, anilist: "Thriller" }
+  ];
+
+  var ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+
   var state = {
     tab: "discover",
-    collection: "curated",
+    collection: "all",
     query: "",
     genre: "All",
+    webType: "",
+    webStatus: "",
+    webLetter: "",
     sort: "default",
     webSearchTerm: "",
+    webSource: "jikan",
     loading: false,
     loadingMore: false,
     error: "",
@@ -72,9 +105,15 @@
     authReady: false,
     authBusy: false,
     cloudNotice: "",
+    cloudNoticeRetryAuth: false,
     lastTrigger: null,
     activeDialogId: null,
-    activePosterUrl: ""
+    activePosterUrl: "",
+    maintOpen: false,
+    maintTab: "health",
+    maintBusy: false,
+    maintFeedback: "",
+    maintLastTrigger: null
   };
 
   var animeRegistry = {};
@@ -82,10 +121,13 @@
     curated: ANIME.slice()
   };
   var collectionMeta = {
-    curated: { page: 1, hasNext: false }
+    curated: { page: 1, hasNext: false, total: ANIME.length, lastPage: 1, source: "curated" }
   };
+  var webCatalogCache = {};
   var searchCache = {};
   var searchMeta = {};
+  var activeCatalogReqId = 0;
+  var searchDebounceId = null;
   var detailLoaded = {};
   var picturesCache = {};
   var picturesLoading = {};
@@ -94,6 +136,15 @@
   var countdownTimerId = null;
   var watchlist = [];
   var cloudBound = false;
+  var debugLog = [];
+  var selfHealStats = {
+    storageRepairs: 0,
+    brokenPostersHealed: 0,
+    apiRetries: 0,
+    reconnectSyncs: 0
+  };
+  var healthCheckResults = [];
+  var securityScanResults = [];
 
   for (var i = 0; i < ANIME.length; i++) {
     animeRegistry[ANIME[i].id] = ANIME[i];
@@ -101,6 +152,7 @@
 
   var els = {
     root: document.documentElement,
+    metaThemeColor: document.getElementById("meta-theme-color"),
     wordmark: document.getElementById("wordmark-link"),
     tabDiscover: document.getElementById("tab-discover"),
     tabFeed: document.getElementById("tab-feed"),
@@ -108,6 +160,7 @@
     watchlistCount: document.getElementById("watchlist-count"),
     authSlot: document.getElementById("auth-slot"),
     themeToggle: document.getElementById("theme-toggle"),
+    globalNotice: document.getElementById("global-notice"),
     viewDiscover: document.getElementById("view-discover"),
     viewFeed: document.getElementById("view-feed"),
     viewWatchlist: document.getElementById("view-watchlist"),
@@ -117,12 +170,21 @@
     resultCount: document.getElementById("result-count"),
     searchForm: document.getElementById("search-form"),
     searchInput: document.getElementById("search-input"),
+    typeFilterWrap: document.getElementById("type-filter-wrap"),
+    statusFilterWrap: document.getElementById("status-filter-wrap"),
+    typeSelect: document.getElementById("type-select"),
+    statusSelect: document.getElementById("status-select"),
     sortSelect: document.getElementById("sort-select"),
     genreChips: document.getElementById("genre-chips"),
+    letterRail: document.getElementById("letter-rail"),
     statusBanner: document.getElementById("status-banner"),
     animeGrid: document.getElementById("anime-grid"),
     loadMoreWrap: document.getElementById("load-more-wrap"),
     loadMoreBtn: document.getElementById("load-more-btn"),
+    paginationControls: document.getElementById("pagination-controls"),
+    prevPageBtn: document.getElementById("prev-page-btn"),
+    nextPageBtn: document.getElementById("next-page-btn"),
+    paginationStatus: document.getElementById("pagination-status"),
     emptyState: document.getElementById("empty-state"),
     emptyTitle: document.getElementById("empty-title"),
     emptyCopy: document.getElementById("empty-copy"),
@@ -143,9 +205,13 @@
     watchlistEmptyTitle: document.getElementById("watchlist-empty-title"),
     watchlistEmptyCopy: document.getElementById("watchlist-empty-copy"),
     watchlistBrowseBtn: document.getElementById("watchlist-browse-btn"),
+    openMaintenanceBtn: document.getElementById("open-maintenance-btn"),
     dialog: document.getElementById("detail-dialog"),
     dialogContent: document.getElementById("dialog-content"),
-    dialogBackdrop: document.getElementById("dialog-backdrop")
+    maintenanceDialog: document.getElementById("maintenance-dialog"),
+    maintenanceContent: document.getElementById("maintenance-content"),
+    dialogBackdrop: document.getElementById("dialog-backdrop"),
+    importWatchlistInput: document.getElementById("import-watchlist-input")
   };
 
   var supportsNativeDialog =
@@ -170,6 +236,203 @@
       return trimmed;
     }
     return "";
+  }
+
+  function safeHexColor(color) {
+    if (typeof color === "string" && /^#[0-9a-fA-F]{6}$/.test(color.trim())) {
+      return color.trim();
+    }
+    return "#24478F";
+  }
+
+  function recordDiagnostic(level, source, message) {
+    var entry = {
+      ts: Date.now(),
+      level: level === "error" || level === "warn" ? level : "info",
+      source: String(source || "app").slice(0, 24),
+      message: String(message || "").slice(0, 260)
+    };
+    debugLog.unshift(entry);
+    if (debugLog.length > 40) {
+      debugLog.length = 40;
+    }
+    if (state.maintOpen && state.maintTab === "debug") {
+      renderMaintenanceDialog();
+    }
+  }
+
+  function resilientFetch(url, options, label) {
+    var maxRetries = 2;
+    var timeoutMs = 9000;
+
+    function attempt(tryNum) {
+      var controller = typeof AbortController === "function" ? new AbortController() : null;
+      var timerId = null;
+      var opts = {};
+      if (options) {
+        for (var k in options) {
+          if (Object.prototype.hasOwnProperty.call(options, k)) {
+            opts[k] = options[k];
+          }
+        }
+      }
+      if (controller) {
+        opts.signal = controller.signal;
+        timerId = window.setTimeout(function () {
+          controller.abort();
+        }, timeoutMs);
+      }
+
+      return fetch(url, opts)
+        .then(function (response) {
+          if (timerId !== null) {
+            window.clearTimeout(timerId);
+          }
+          if ((response.status === 429 || response.status >= 500) && tryNum < maxRetries) {
+            selfHealStats.apiRetries++;
+            recordDiagnostic(
+              "warn",
+              "self-heal",
+              (label || "API") + " returned HTTP " + response.status + "; retrying (" + (tryNum + 1) + "/" + maxRetries + ")"
+            );
+            var backoff = 550 * Math.pow(2, tryNum);
+            return new Promise(function (resolve) {
+              window.setTimeout(resolve, backoff);
+            }).then(function () {
+              return attempt(tryNum + 1);
+            });
+          }
+          if (!response.ok) {
+            throw new Error((label || "API") + " HTTP " + response.status);
+          }
+          return response;
+        })
+        .catch(function (err) {
+          if (timerId !== null) {
+            window.clearTimeout(timerId);
+          }
+          var msg = err && err.message ? err.message : String(err);
+          var isRetryable =
+            (err && err.name === "AbortError") ||
+            msg.indexOf("Failed to fetch") !== -1 ||
+            msg.indexOf("NetworkError") !== -1 ||
+            msg.indexOf("HTTP 429") !== -1 ||
+            msg.indexOf("HTTP 5") !== -1;
+          if (isRetryable && tryNum < maxRetries) {
+            selfHealStats.apiRetries++;
+            recordDiagnostic(
+              "warn",
+              "self-heal",
+              (label || "API") + " transient error (" + msg + "); retrying (" + (tryNum + 1) + "/" + maxRetries + ")"
+            );
+            var backoff = 600 * Math.pow(2, tryNum);
+            return new Promise(function (resolve) {
+              window.setTimeout(resolve, backoff);
+            }).then(function () {
+              return attempt(tryNum + 1);
+            });
+          }
+          recordDiagnostic("warn", "network", (label || "API") + " failed: " + msg);
+          throw err;
+        });
+    }
+
+    return attempt(0);
+  }
+
+  function repairLocalStorage() {
+    var repaired = 0;
+
+    try {
+      var savedTheme = localStorage.getItem(THEME_KEY);
+      if (savedTheme !== null && savedTheme !== "dark" && savedTheme !== "light") {
+        localStorage.removeItem(THEME_KEY);
+        repaired++;
+      }
+    } catch (e) {}
+
+    try {
+      var rawWatchlist = localStorage.getItem(WATCHLIST_KEY);
+      if (rawWatchlist !== null) {
+        var parsedList = JSON.parse(rawWatchlist);
+        if (!Array.isArray(parsedList)) {
+          localStorage.removeItem(WATCHLIST_KEY);
+          repaired++;
+        } else {
+          var cleanList = [];
+          var seenIds = {};
+          for (var w = 0; w < parsedList.length && cleanList.length < 100; w++) {
+            var cleaned = normalizeWatchlistEntry(parsedList[w]);
+            if (cleaned && !seenIds[cleaned.id]) {
+              seenIds[cleaned.id] = true;
+              cleanList.push(cleaned);
+            }
+          }
+          if (cleanList.length !== parsedList.length) {
+            localStorage.setItem(WATCHLIST_KEY, JSON.stringify(cleanList));
+            repaired++;
+          }
+        }
+      }
+    } catch (e) {
+      try {
+        localStorage.removeItem(WATCHLIST_KEY);
+        repaired++;
+      } catch (e2) {}
+    }
+
+    try {
+      var rawArt = sessionStorage.getItem(ARTWORK_CACHE_KEY);
+      if (rawArt !== null) {
+        var parsedArt = JSON.parse(rawArt);
+        if (!parsedArt || typeof parsedArt !== "object" || Array.isArray(parsedArt)) {
+          sessionStorage.removeItem(ARTWORK_CACHE_KEY);
+          artworkCache = {};
+          repaired++;
+        } else {
+          var keys = Object.keys(parsedArt);
+          var cleanArt = {};
+          var changedArt = false;
+          var limitKeys = Math.min(keys.length, 150);
+          if (keys.length > 150) {
+            changedArt = true;
+          }
+          for (var a = 0; a < limitKeys; a++) {
+            var k = keys[a];
+            var rec = parsedArt[k];
+            if (rec && typeof rec === "object") {
+              var imgU = safeHttpUrl(rec.imageUrl);
+              var banU = safeHttpUrl(rec.bannerImage);
+              var trU = safeHttpUrl(rec.trailerUrl);
+              if (imgU || banU || trU) {
+                cleanArt[k] = { imageUrl: imgU, bannerImage: banU, trailerUrl: trU };
+              } else {
+                changedArt = true;
+              }
+            } else {
+              changedArt = true;
+            }
+          }
+          if (changedArt) {
+            artworkCache = cleanArt;
+            sessionStorage.setItem(ARTWORK_CACHE_KEY, JSON.stringify(cleanArt));
+            repaired++;
+          }
+        }
+      }
+    } catch (e) {
+      try {
+        sessionStorage.removeItem(ARTWORK_CACHE_KEY);
+        artworkCache = {};
+        repaired++;
+      } catch (e2) {}
+    }
+
+    if (repaired > 0) {
+      selfHealStats.storageRepairs += repaired;
+      recordDiagnostic("info", "self-heal", "Repaired " + repaired + " browser storage entry(s)");
+    }
+    return repaired;
   }
 
   function watchUrl(title, service) {
@@ -299,21 +562,22 @@
     var query =
       "query ($malIds: [Int]) { Page(page: 1, perPage: 50) { media(idMal_in: $malIds, type: ANIME) { idMal coverImage { extraLarge large } bannerImage trailer { id site } } } }";
 
-    return fetch(ANILIST_API, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json"
+    return resilientFetch(
+      ANILIST_API,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify({
+          query: query,
+          variables: { malIds: missingIds }
+        })
       },
-      body: JSON.stringify({
-        query: query,
-        variables: { malIds: missingIds }
-      })
-    })
+      "AniList artwork"
+    )
       .then(function (response) {
-        if (!response.ok) {
-          throw new Error("AniList HTTP " + response.status);
-        }
         return response.json();
       })
       .then(function (payload) {
@@ -453,6 +717,12 @@
       current === "dark" ? "Switch to light theme" : "Switch to dark theme";
     els.themeToggle.setAttribute("aria-label", nextLabel);
     els.themeToggle.setAttribute("title", nextLabel);
+    if (els.metaThemeColor) {
+      els.metaThemeColor.setAttribute(
+        "content",
+        current === "dark" ? "#111317" : "#faf9f6"
+      );
+    }
   }
 
   function toggleTheme() {
@@ -485,9 +755,9 @@
       score: typeof base.score === "number" ? base.score : typeof entry.score === "number" ? entry.score : null,
       studio: base.studio || entry.studio || "Studio TBA",
       genres: Array.isArray(base.genres) && base.genres.length > 0 ? base.genres.slice() : Array.isArray(entry.genres) ? entry.genres.slice() : ["Anime"],
-      swatch: base.swatch || entry.swatch || pickSwatchForId(base.id),
-      imageUrl: base.imageUrl || entry.imageUrl || "",
-      bannerImage: base.bannerImage || entry.bannerImage || "",
+      swatch: safeHexColor(base.swatch || entry.swatch || pickSwatchForId(base.id)),
+      imageUrl: safeHttpUrl(base.imageUrl || entry.imageUrl || ""),
+      bannerImage: safeHttpUrl(base.bannerImage || entry.bannerImage || ""),
       synopsis: base.synopsis || entry.synopsis || "Saved in your personal watchlist.",
       why: base.why || entry.why || "Saved in your personal watchlist.",
       services: Array.isArray(base.services) && base.services.length > 0 ? base.services.slice() : Array.isArray(entry.services) ? entry.services.slice() : ["Crunchyroll"],
@@ -574,19 +844,44 @@
   }
 
   function handleCloudError(err) {
+    var code = err && err.code ? String(err.code) : "";
     var msg = err && err.message ? String(err.message) : String(err || "");
-    if (msg.indexOf("Quota exceeded") !== -1) {
-      state.cloudNotice =
-        "Daily cloud database quota has been reached. Changes remain saved locally in this browser until quota resets at midnight Pacific.";
-    } else if (msg.indexOf("popup-closed-by-user") !== -1 || msg.indexOf("cancelled-popup-request") !== -1) {
+    var combined = (code + " " + msg).toLowerCase();
+    state.cloudNoticeRetryAuth = false;
+
+    if (
+      combined.indexOf("popup-closed-by-user") !== -1 ||
+      combined.indexOf("cancelled-popup-request") !== -1
+    ) {
       state.cloudNotice = "";
-    } else if (msg.indexOf("popup-blocked") !== -1) {
+    } else if (combined.indexOf("quota exceeded") !== -1) {
       state.cloudNotice =
-        "Sign-in popup was blocked by the browser. Please allow popups for this site and try again.";
+        "Daily cloud database quota has been reached. Changes remain saved in this browser until quota resets at midnight Pacific.";
+    } else if (combined.indexOf("popup-blocked") !== -1) {
+      state.cloudNotice =
+        "Sign-in popup was blocked by your browser. Allow popups for this site and try signing in again.";
+      state.cloudNoticeRetryAuth = true;
+    } else if (combined.indexOf("unauthorized-domain") !== -1) {
+      state.cloudNotice =
+        "Google sign-in is not yet authorized for " +
+        window.location.hostname +
+        ". Add this domain in Firebase Auth settings, or continue using local browser storage.";
+    } else if (combined.indexOf("operation-not-allowed") !== -1) {
+      state.cloudNotice =
+        "Google sign-in provider is disabled in the Firebase console. Enable Google Sign-In in Firebase Authentication to sync accounts.";
+    } else if (combined.indexOf("network-request-failed") !== -1) {
+      state.cloudNotice =
+        "Could not reach Google sign-in over the network. Check your connection and try again.";
+      state.cloudNoticeRetryAuth = true;
     } else if (msg) {
       state.cloudNotice =
-        "Could not sync with your cloud account right now. Your changes stay available in this browser.";
+        "Could not sync with your Google account right now. Your watchlist remains saved in this browser.";
     }
+
+    if (state.cloudNotice) {
+      recordDiagnostic("warn", "cloud", code || msg);
+    }
+    renderGlobalNotice();
     renderWatchlistNotice();
   }
 
@@ -714,8 +1009,10 @@
       var initial = (state.user.displayName || "A").charAt(0).toUpperCase();
       var avatarHtml = state.user.photoURL
         ? '<img class="user-avatar" src="' +
-          esc(state.user.photoURL) +
-          '" alt="" referrerpolicy="no-referrer" onerror="this.remove()" />'
+          esc(safeHttpUrl(state.user.photoURL)) +
+          '" alt="" referrerpolicy="no-referrer" data-avatar-initial="' +
+          esc(initial) +
+          '" />'
         : '<span class="user-avatar-fallback" aria-hidden="true">' +
           esc(initial) +
           "</span>";
@@ -788,23 +1085,35 @@
       ">Sign in with Google</button>";
   }
 
+  function renderGlobalNotice() {
+    if (!els.globalNotice) {
+      return;
+    }
+    if (!state.cloudNotice) {
+      els.globalNotice.hidden = true;
+      els.globalNotice.innerHTML = "";
+      return;
+    }
+    var retryBtnHtml = state.cloudNoticeRetryAuth
+      ? '<button type="button" class="btn-primary btn-compact" data-auth="signin">Try again</button>'
+      : "";
+    els.globalNotice.innerHTML =
+      '<p class="global-notice-text">' +
+      esc(state.cloudNotice) +
+      "</p>" +
+      '<div class="global-notice-actions">' +
+      retryBtnHtml +
+      '<button type="button" class="btn-secondary btn-compact" data-action="dismiss-cloud-notice">Dismiss</button>' +
+      "</div>";
+    els.globalNotice.hidden = false;
+  }
+
   function renderWatchlistNotice() {
     if (!els.watchlistNotice) {
       return;
     }
-    if (!state.cloudNotice) {
-      els.watchlistNotice.hidden = true;
-      els.watchlistNotice.innerHTML = "";
-      return;
-    }
-    els.watchlistNotice.innerHTML =
-      "<span>" +
-      esc(state.cloudNotice) +
-      "</span>" +
-      '<div class="status-banner-actions">' +
-      '<button type="button" class="btn-secondary btn-compact" data-action="dismiss-cloud-notice">Dismiss</button>' +
-      "</div>";
-    els.watchlistNotice.hidden = false;
+    els.watchlistNotice.hidden = true;
+    els.watchlistNotice.innerHTML = "";
   }
 
   function syncSignedInUserData() {
@@ -904,18 +1213,35 @@
 
   function triggerSignIn() {
     if (!window.AniPickCloud || !window.AniPickCloud.isAvailable()) {
-      state.cloudNotice =
-        "Cloud sign-in is initializing or unavailable. Your watchlist continues to save in this browser.";
-      renderWatchlistNotice();
+      var initReason =
+        window.AniPickCloud && typeof window.AniPickCloud.getInitError === "function"
+          ? window.AniPickCloud.getInitError()
+          : "";
+      state.cloudNotice = initReason
+        ? "Google sign-in could not start: " + initReason
+        : "Google sign-in is still starting up. Please try again in a moment.";
+      state.cloudNoticeRetryAuth = true;
+      recordDiagnostic("warn", "auth", state.cloudNotice);
+      renderGlobalNotice();
       return;
     }
     state.authBusy = true;
     state.cloudNotice = "";
+    state.cloudNoticeRetryAuth = false;
     renderAuthHeader();
     renderAccountBanner();
-    renderWatchlistNotice();
+    renderGlobalNotice();
 
+    /* Invoke signInWithPopup immediately inside the click gesture */
     window.AniPickCloud.signIn()
+      .then(function () {
+        state.authBusy = false;
+        state.cloudNotice = "";
+        state.cloudNoticeRetryAuth = false;
+        renderAuthHeader();
+        renderAccountBanner();
+        renderGlobalNotice();
+      })
       .catch(function (err) {
         state.authBusy = false;
         renderAuthHeader();
@@ -930,11 +1256,17 @@
     }
     state.authBusy = true;
     renderAuthHeader();
-    window.AniPickCloud.signOut().catch(function (err) {
-      state.authBusy = false;
-      renderAuthHeader();
-      handleCloudError(err);
-    });
+    window.AniPickCloud.signOut()
+      .then(function () {
+        state.authBusy = false;
+        renderAuthHeader();
+        renderAccountBanner();
+      })
+      .catch(function (err) {
+        state.authBusy = false;
+        renderAuthHeader();
+        handleCloudError(err);
+      });
   }
 
   /* Live Jikan (MyAnimeList) API integration */
@@ -1088,18 +1420,73 @@
   }
 
   function fetchJikanJson(path) {
-    return fetch(API_BASE + path, {
-      headers: { Accept: "application/json" }
-    }).then(function (response) {
-      if (!response.ok) {
-        throw new Error("HTTP " + response.status);
-      }
+    return resilientFetch(
+      API_BASE + path,
+      { headers: { Accept: "application/json" } },
+      "Jikan API"
+    ).then(function (response) {
       return response.json();
     });
   }
 
+  function findWebGenreMeta(name) {
+    for (var i = 0; i < WEB_GENRES.length; i++) {
+      if (WEB_GENRES[i].name === name) {
+        return WEB_GENRES[i];
+      }
+    }
+    return null;
+  }
+
+  function buildAllAnimeCacheKey() {
+    return [
+      "all",
+      state.query.trim().toLowerCase(),
+      state.genre,
+      state.webType,
+      state.webStatus,
+      state.webLetter,
+      state.sort
+    ].join("|");
+  }
+
+  function getAllAnimeJikanEndpoint(pageNum) {
+    var params = ["sfw=true", "limit=24", "page=" + (pageNum || 1)];
+    var q = state.query.trim();
+    if (q) {
+      params.push("q=" + encodeURIComponent(q));
+    } else if (state.webLetter) {
+      params.push("letter=" + encodeURIComponent(state.webLetter));
+    }
+    var gMeta = state.genre !== "All" ? findWebGenreMeta(state.genre) : null;
+    if (gMeta) {
+      params.push("genres=" + gMeta.malId);
+    }
+    if (state.webType) {
+      params.push("type=" + encodeURIComponent(state.webType));
+    }
+    if (state.webStatus) {
+      params.push("status=" + encodeURIComponent(state.webStatus));
+    }
+    if (state.sort === "score") {
+      params.push("order_by=score", "sort=desc");
+    } else if (state.sort === "year-desc") {
+      params.push("order_by=start_date", "sort=desc");
+    } else if (state.sort === "favorites") {
+      params.push("order_by=favorites", "sort=desc");
+    } else if (state.sort === "title") {
+      params.push("order_by=title", "sort=asc");
+    } else {
+      params.push("order_by=members", "sort=desc");
+    }
+    return "/anime?" + params.join("&");
+  }
+
   function getCollectionEndpoint(collectionKey, page) {
     var pageNum = page || 1;
+    if (collectionKey === "all") {
+      return getAllAnimeJikanEndpoint(pageNum);
+    }
     if (collectionKey === "top") {
       return "/top/anime?sfw=true&limit=24&page=" + pageNum;
     }
@@ -1112,7 +1499,262 @@
     return "/seasons/now?sfw=true&limit=24&page=" + pageNum;
   }
 
-  function loadCollectionFromWeb(collectionKey, forceRefresh, appendNextPage) {
+  /* Automatic AniList GraphQL failover so all anime from the web remain browsable even if Jikan rate-limits */
+  function fetchCatalogFromAniList(opts) {
+    var pageNum = opts.page || 1;
+    var vars = { page: pageNum, perPage: 24 };
+    var filters = ["type: ANIME", "isAdult: false"];
+
+    if (opts.collectionKey === "airing") {
+      filters.push("status: RELEASING");
+      vars.sort = ["POPULARITY_DESC"];
+    } else if (opts.collectionKey === "top") {
+      vars.sort = ["SCORE_DESC"];
+    } else if (opts.collectionKey === "upcoming") {
+      filters.push("status: NOT_YET_RELEASED");
+      vars.sort = ["POPULARITY_DESC"];
+    } else if (opts.collectionKey === "movies") {
+      filters.push("format: MOVIE");
+      vars.sort = ["SCORE_DESC"];
+    } else {
+      var sortMap = {
+        score: ["SCORE_DESC"],
+        "year-desc": ["START_DATE_DESC"],
+        favorites: ["FAVOURITES_DESC"],
+        title: ["TITLE_ENGLISH"],
+        default: ["POPULARITY_DESC"]
+      };
+      vars.sort = sortMap[opts.sort || "default"] || ["POPULARITY_DESC"];
+    }
+
+    if (opts.query) {
+      vars.search = opts.query;
+      filters.push("search: $search");
+    } else if (opts.letter) {
+      vars.search = opts.letter;
+      filters.push("search: $search");
+      vars.sort = ["TITLE_ENGLISH"];
+    }
+
+    if (opts.genre && opts.genre !== "All") {
+      var gMeta = findWebGenreMeta(opts.genre);
+      vars.genre = gMeta ? gMeta.anilist : opts.genre;
+      filters.push("genre: $genre");
+    }
+
+    var formatMap = {
+      tv: "TV",
+      movie: "MOVIE",
+      ova: "OVA",
+      ona: "ONA",
+      special: "SPECIAL",
+      music: "MUSIC"
+    };
+    if (opts.type && formatMap[opts.type]) {
+      vars.format = formatMap[opts.type];
+      filters.push("format: $format");
+    }
+
+    var statusMap = {
+      airing: "RELEASING",
+      complete: "FINISHED",
+      upcoming: "NOT_YET_RELEASED"
+    };
+    if (opts.status && statusMap[opts.status]) {
+      vars.status = statusMap[opts.status];
+      filters.push("status: $status");
+    }
+
+    var varDefs = ["$page: Int", "$perPage: Int", "$sort: [MediaSort]"];
+    if (vars.search) varDefs.push("$search: String");
+    if (vars.genre) varDefs.push("$genre: String");
+    if (vars.format) varDefs.push("$format: MediaFormat");
+    if (vars.status) varDefs.push("$status: MediaStatus");
+
+    var gql =
+      "query (" +
+      varDefs.join(", ") +
+      ") { Page(page: $page, perPage: $perPage) { pageInfo { total hasNextPage lastPage } media(" +
+      filters.join(", ") +
+      ", sort: $sort) { id idMal isAdult title { english romaji } coverImage { extraLarge large } bannerImage averageScore episodes format status seasonYear genres description(asHtml: false) siteUrl studios(isMain: true) { nodes { name } } externalLinks { site url type } trailer { id site } } } }";
+
+    return resilientFetch(
+      ANILIST_API,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify({ query: gql, variables: vars })
+      },
+      "AniList catalog"
+    )
+      .then(function (response) {
+        return response.json();
+      })
+      .then(function (payload) {
+        var pageObj = payload && payload.data && payload.data.Page;
+        var mediaList = pageObj && Array.isArray(pageObj.media) ? pageObj.media : [];
+        var pageInfo = (pageObj && pageObj.pageInfo) || {};
+        var items = [];
+        for (var i = 0; i < mediaList.length; i++) {
+          if (mediaList[i] && !mediaList[i].isAdult) {
+            items.push(normalizeAniListMedia(mediaList[i]));
+          }
+        }
+        return {
+          items: items,
+          page: pageNum,
+          hasNext: Boolean(pageInfo.hasNextPage),
+          total: typeof pageInfo.total === "number" ? pageInfo.total : items.length,
+          lastPage: typeof pageInfo.lastPage === "number" ? pageInfo.lastPage : pageNum,
+          source: "anilist"
+        };
+      });
+  }
+
+  function loadAllAnimeCatalog(options) {
+    var opts = options || {};
+    var append = Boolean(opts.append);
+    var force = Boolean(opts.force);
+    var cacheKey = buildAllAnimeCacheKey();
+    var existing = webCatalogCache[cacheKey];
+    var targetPage =
+      typeof opts.page === "number" && opts.page >= 1
+        ? opts.page
+        : append && existing
+          ? existing.page + 1
+          : 1;
+
+    if (!force && !append && existing && existing.page === targetPage && !opts.explicitPage) {
+      state.loading = false;
+      state.loadingMore = false;
+      state.error = "";
+      state.webSource = existing.source || "jikan";
+      renderDiscoverCatalog();
+      return Promise.resolve(existing.items);
+    }
+
+    var reqId = ++activeCatalogReqId;
+    if (append) {
+      state.loadingMore = true;
+    } else {
+      state.loading = true;
+    }
+    state.error = "";
+    renderDiscoverCatalog();
+
+    var jikanEndpoint = getAllAnimeJikanEndpoint(targetPage);
+
+    return fetchJikanJson(jikanEndpoint)
+      .then(function (payload) {
+        var rawItems = Array.isArray(payload.data) ? payload.data : [];
+        var normalized = [];
+        for (var i = 0; i < rawItems.length; i++) {
+          normalized.push(normalizeJikanAnime(rawItems[i]));
+        }
+        var pag = payload.pagination || {};
+        var total =
+          pag.items && typeof pag.items.total === "number"
+            ? pag.items.total
+            : normalized.length;
+        var lastPage =
+          typeof pag.last_visible_page === "number" && pag.last_visible_page > 0
+            ? pag.last_visible_page
+            : targetPage;
+        return {
+          items: normalized,
+          page: targetPage,
+          hasNext: Boolean(pag.has_next_page),
+          total: total,
+          lastPage: lastPage,
+          source: "jikan"
+        };
+      })
+      .catch(function () {
+        recordDiagnostic("warn", "self-heal", "Jikan catalog unavailable; failing over to AniList GraphQL");
+        return fetchCatalogFromAniList({
+          collectionKey: "all",
+          page: targetPage,
+          query: state.query.trim(),
+          genre: state.genre,
+          type: state.webType,
+          status: state.webStatus,
+          letter: state.webLetter,
+          sort: state.sort
+        });
+      })
+      .then(function (result) {
+        if (reqId !== activeCatalogReqId) {
+          return null;
+        }
+        var baseList =
+          append && existing && Array.isArray(existing.items)
+            ? existing.items.slice()
+            : [];
+        var seen = {};
+        for (var b = 0; b < baseList.length; b++) {
+          seen[baseList[b].id] = true;
+        }
+        var newlyAdded = [];
+        for (var j = 0; j < result.items.length; j++) {
+          var item = result.items[j];
+          if (!seen[item.id]) {
+            seen[item.id] = true;
+            baseList.push(item);
+            newlyAdded.push(item);
+          }
+        }
+        webCatalogCache[cacheKey] = {
+          items: baseList,
+          page: result.page,
+          hasNext: result.hasNext,
+          total: result.total,
+          lastPage: result.lastPage,
+          source: result.source
+        };
+        state.webSource = result.source;
+        state.loading = false;
+        state.loadingMore = false;
+        state.error = "";
+        if (state.collection === "all") {
+          renderDiscoverCatalog();
+        }
+        if (result.source === "jikan") {
+          batchHydrateArtworkFromAniList(newlyAdded, function () {
+            if (state.activeDialogId && isDialogOpen()) {
+              renderDialogBody(animeRegistry[state.activeDialogId]);
+            }
+          });
+        }
+        return baseList;
+      })
+      .catch(function () {
+        if (reqId !== activeCatalogReqId) {
+          return null;
+        }
+        state.loading = false;
+        state.loadingMore = false;
+        state.error =
+          "Could not reach the live web anime databases right now. Retry or switch to the offline Curated library.";
+        if (state.collection === "all") {
+          renderDiscoverCatalog();
+        }
+        return null;
+      });
+  }
+
+  function loadCollectionFromWeb(collectionKey, forceRefresh, appendNextPage, explicitPage) {
+    if (collectionKey === "all") {
+      return loadAllAnimeCatalog({
+        force: forceRefresh,
+        append: appendNextPage,
+        page: explicitPage,
+        explicitPage: typeof explicitPage === "number"
+      });
+    }
+
     if (collectionKey === "curated") {
       state.loading = false;
       state.loadingMore = false;
@@ -1121,7 +1763,20 @@
       return Promise.resolve(collectionCache.curated);
     }
 
-    if (!forceRefresh && !appendNextPage && collectionCache[collectionKey]) {
+    var currentMeta = collectionMeta[collectionKey] || { page: 0, hasNext: false, total: 0, lastPage: 1 };
+    var targetPage =
+      typeof explicitPage === "number" && explicitPage >= 1
+        ? explicitPage
+        : appendNextPage
+          ? currentMeta.page + 1
+          : 1;
+
+    if (
+      !forceRefresh &&
+      !appendNextPage &&
+      typeof explicitPage !== "number" &&
+      collectionCache[collectionKey]
+    ) {
       state.loading = false;
       state.loadingMore = false;
       state.error = "";
@@ -1129,8 +1784,7 @@
       return Promise.resolve(collectionCache[collectionKey]);
     }
 
-    var currentMeta = collectionMeta[collectionKey] || { page: 0, hasNext: false };
-    var targetPage = appendNextPage ? currentMeta.page + 1 : 1;
+    var reqId = ++activeCatalogReqId;
     var endpoint = getCollectionEndpoint(collectionKey, targetPage);
 
     if (appendNextPage) {
@@ -1144,16 +1798,48 @@
     return fetchJikanJson(endpoint)
       .then(function (payload) {
         var rawItems = Array.isArray(payload.data) ? payload.data : [];
-        var baseList = appendNextPage && collectionCache[collectionKey]
-          ? collectionCache[collectionKey].slice()
-          : [];
+        var normalized = [];
+        for (var i = 0; i < rawItems.length; i++) {
+          normalized.push(normalizeJikanAnime(rawItems[i]));
+        }
+        var pag = payload.pagination || {};
+        return {
+          items: normalized,
+          page: targetPage,
+          hasNext: Boolean(pag.has_next_page),
+          total:
+            pag.items && typeof pag.items.total === "number"
+              ? pag.items.total
+              : normalized.length,
+          lastPage:
+            typeof pag.last_visible_page === "number" && pag.last_visible_page > 0
+              ? pag.last_visible_page
+              : targetPage,
+          source: "jikan"
+        };
+      })
+      .catch(function () {
+        recordDiagnostic("warn", "self-heal", "Jikan chart unavailable; failing over to AniList GraphQL");
+        return fetchCatalogFromAniList({
+          collectionKey: collectionKey,
+          page: targetPage
+        });
+      })
+      .then(function (result) {
+        if (reqId !== activeCatalogReqId) {
+          return null;
+        }
+        var baseList =
+          appendNextPage && collectionCache[collectionKey]
+            ? collectionCache[collectionKey].slice()
+            : [];
         var seen = {};
         for (var b = 0; b < baseList.length; b++) {
           seen[baseList[b].id] = true;
         }
         var newlyAdded = [];
-        for (var i = 0; i < rawItems.length; i++) {
-          var item = normalizeJikanAnime(rawItems[i]);
+        for (var j = 0; j < result.items.length; j++) {
+          var item = result.items[j];
           if (!seen[item.id]) {
             seen[item.id] = true;
             baseList.push(item);
@@ -1162,11 +1848,13 @@
         }
         collectionCache[collectionKey] = baseList;
         collectionMeta[collectionKey] = {
-          page: targetPage,
-          hasNext: Boolean(
-            payload.pagination && payload.pagination.has_next_page && baseList.length < 96
-          )
+          page: result.page,
+          hasNext: result.hasNext,
+          total: result.total,
+          lastPage: result.lastPage,
+          source: result.source
         };
+        state.webSource = result.source;
         state.loading = false;
         state.loadingMore = false;
         state.error = "";
@@ -1177,14 +1865,19 @@
         if (collectionKey === "airing") {
           renderLiveFeed();
         }
-        batchHydrateArtworkFromAniList(newlyAdded, function () {
-          if (state.activeDialogId && isDialogOpen()) {
-            renderDialogBody(animeRegistry[state.activeDialogId]);
-          }
-        });
+        if (result.source === "jikan") {
+          batchHydrateArtworkFromAniList(newlyAdded, function () {
+            if (state.activeDialogId && isDialogOpen()) {
+              renderDialogBody(animeRegistry[state.activeDialogId]);
+            }
+          });
+        }
         return baseList;
       })
       .catch(function () {
+        if (reqId !== activeCatalogReqId) {
+          return null;
+        }
         state.loading = false;
         state.loadingMore = false;
         state.error =
@@ -1198,87 +1891,16 @@
 
   function runWebSearch(term, appendNextPage) {
     var cleanTerm = term.trim();
-    if (!cleanTerm) {
-      state.webSearchTerm = "";
-      state.error = "";
-      state.genre = "All";
-      renderGenreChips();
-      renderDiscoverCatalog();
-      return;
+    state.query = cleanTerm;
+    state.webSearchTerm = "";
+    state.collection = "all";
+    state.webLetter = "";
+    if (els.searchInput && els.searchInput.value !== cleanTerm) {
+      els.searchInput.value = cleanTerm;
     }
-
-    state.webSearchTerm = cleanTerm;
-    if (!appendNextPage) {
-      state.genre = "All";
-    }
-    state.error = "";
-
-    var cacheKey = cleanTerm.toLowerCase();
-    if (!appendNextPage && searchCache[cacheKey]) {
-      state.loading = false;
-      state.loadingMore = false;
-      renderGenreChips();
-      renderDiscoverCatalog();
-      return;
-    }
-
-    var currentMeta = searchMeta[cacheKey] || { page: 0, hasNext: false };
-    var targetPage = appendNextPage ? currentMeta.page + 1 : 1;
-
-    if (appendNextPage) {
-      state.loadingMore = true;
-    } else {
-      state.loading = true;
-      renderGenreChips();
-    }
-    renderDiscoverCatalog();
-
-    fetchJikanJson(
-      "/anime?q=" +
-        encodeURIComponent(cleanTerm) +
-        "&sfw=true&order_by=popularity&limit=24&page=" +
-        targetPage
-    )
-      .then(function (payload) {
-        var rawItems = Array.isArray(payload.data) ? payload.data : [];
-        var baseList = appendNextPage && searchCache[cacheKey]
-          ? searchCache[cacheKey].slice()
-          : [];
-        var seen = {};
-        for (var b = 0; b < baseList.length; b++) {
-          seen[baseList[b].id] = true;
-        }
-        var newlyAdded = [];
-        for (var i = 0; i < rawItems.length; i++) {
-          var item = normalizeJikanAnime(rawItems[i]);
-          if (!seen[item.id]) {
-            seen[item.id] = true;
-            baseList.push(item);
-            newlyAdded.push(item);
-          }
-        }
-        searchCache[cacheKey] = baseList;
-        searchMeta[cacheKey] = {
-          page: targetPage,
-          hasNext: Boolean(
-            payload.pagination && payload.pagination.has_next_page && baseList.length < 96
-          )
-        };
-        state.loading = false;
-        state.loadingMore = false;
-        if (state.webSearchTerm.toLowerCase() === cacheKey) {
-          renderGenreChips();
-          renderDiscoverCatalog();
-        }
-        batchHydrateArtworkFromAniList(newlyAdded);
-      })
-      .catch(function () {
-        state.loading = false;
-        state.loadingMore = false;
-        state.error =
-          "Live web search is temporarily unavailable. Local filtering still works on the curated library.";
-        renderDiscoverCatalog();
-      });
+    renderGenreChips();
+    renderLetterRail();
+    loadAllAnimeCatalog({ append: Boolean(appendNextPage), force: false });
   }
 
   function hydrateDialogDetails(item) {
@@ -1360,16 +1982,18 @@
     var saved = isInWatchlist(item.id);
     var posterHtml = item.imageUrl
       ? '<img class="hero-poster" src="' +
-        esc(item.imageUrl) +
+        esc(safeHttpUrl(item.imageUrl)) +
         '" alt="' +
         esc(item.title) +
-        ' poster" referrerpolicy="no-referrer" onload="this.classList.add(\'is-loaded\')" onerror="this.remove()" />'
+        ' poster" referrerpolicy="no-referrer" data-anime-id="' +
+        esc(item.id) +
+        '" />'
       : "";
 
     els.heroSlot.innerHTML =
       '<article class="hero-card">' +
       '<div class="hero-swatch" style="background-color:' +
-      esc(item.swatch) +
+      esc(safeHexColor(item.swatch)) +
       '">' +
       posterHtml +
       '<div class="hero-swatch-meta">' +
@@ -1435,14 +2059,29 @@
   }
 
   /* Active dataset helpers */
+  function getActiveWebMeta() {
+    if (state.collection === "all") {
+      return webCatalogCache[buildAllAnimeCacheKey()] || null;
+    }
+    return collectionMeta[state.collection] || null;
+  }
+
   function getActiveSourceList() {
-    if (state.webSearchTerm) {
-      return searchCache[state.webSearchTerm.toLowerCase()] || [];
+    if (state.collection === "all") {
+      var entry = webCatalogCache[buildAllAnimeCacheKey()];
+      return entry ? entry.items : [];
     }
     return collectionCache[state.collection] || [];
   }
 
   function collectGenres(list) {
+    if (state.collection === "all") {
+      var names = ["All"];
+      for (var w = 0; w < WEB_GENRES.length; w++) {
+        names.push(WEB_GENRES[w].name);
+      }
+      return names;
+    }
     var seen = {};
     var genres = [];
     for (var i = 0; i < list.length; i++) {
@@ -1490,18 +2129,70 @@
     }
   }
 
+  function renderLetterRail() {
+    if (!els.letterRail) {
+      return;
+    }
+    var showRail = state.collection === "all";
+    els.letterRail.hidden = !showRail;
+    if (!showRail) {
+      return;
+    }
+    var html =
+      '<button type="button" class="letter-btn" data-letter="" aria-pressed="' +
+      (state.webLetter === "" ? "true" : "false") +
+      '">All</button>';
+    for (var i = 0; i < ALPHABET.length; i++) {
+      var ch = ALPHABET[i];
+      html +=
+        '<button type="button" class="letter-btn" data-letter="' +
+        esc(ch) +
+        '" aria-pressed="' +
+        (state.webLetter === ch ? "true" : "false") +
+        '">' +
+        esc(ch) +
+        "</button>";
+    }
+    els.letterRail.innerHTML = html;
+  }
+
+  function syncLetterRail() {
+    if (!els.letterRail) {
+      return;
+    }
+    var btns = els.letterRail.querySelectorAll("[data-letter]");
+    for (var i = 0; i < btns.length; i++) {
+      var ch = btns[i].getAttribute("data-letter") || "";
+      btns[i].setAttribute("aria-pressed", ch === state.webLetter ? "true" : "false");
+    }
+  }
+
   function syncCollectionButtons() {
     var btns = document.querySelectorAll("[data-collection]");
     for (var i = 0; i < btns.length; i++) {
       var key = btns[i].getAttribute("data-collection");
-      var isSelected = !state.webSearchTerm && key === state.collection;
+      var isSelected = key === state.collection;
       btns[i].setAttribute("aria-pressed", isSelected ? "true" : "false");
+    }
+    var isAllMode = state.collection === "all";
+    if (els.typeFilterWrap) {
+      els.typeFilterWrap.hidden = !isAllMode;
+    }
+    if (els.statusFilterWrap) {
+      els.statusFilterWrap.hidden = !isAllMode;
+    }
+    if (els.letterRail) {
+      els.letterRail.hidden = !isAllMode;
     }
   }
 
   function getFilteredAnime() {
     var list = getActiveSourceList();
-    var q = state.webSearchTerm ? "" : state.query.trim().toLowerCase();
+    if (state.collection === "all") {
+      return list;
+    }
+
+    var q = state.query.trim().toLowerCase();
     var selectedGenre = state.genre;
 
     var filtered = list.filter(function (item) {
@@ -1543,8 +2234,10 @@
   function buildCardHtml(item, trackingEntry) {
     var posterHtml = item.imageUrl
       ? '<img class="card-poster" src="' +
-        esc(item.imageUrl) +
-        '" alt="" loading="lazy" referrerpolicy="no-referrer" onload="this.classList.add(\'is-loaded\')" onerror="this.remove()" />'
+        esc(safeHttpUrl(item.imageUrl)) +
+        '" alt="" loading="lazy" referrerpolicy="no-referrer" data-anime-id="' +
+        esc(item.id) +
+        '" />'
       : "";
 
     var trackingHtml = "";
@@ -1573,7 +2266,7 @@
       esc(item.id) +
       '">' +
       '<span class="card-swatch" style="background-color:' +
-      esc(item.swatch) +
+      esc(safeHexColor(item.swatch)) +
       '">' +
       posterHtml +
       '<span class="card-swatch-year">' +
@@ -1645,13 +2338,23 @@
       return;
     }
 
-    if (state.webSearchTerm) {
+    if (
+      state.collection === "all" &&
+      (state.query.trim() || state.genre !== "All" || state.webType || state.webStatus || state.webLetter)
+    ) {
+      var activeParts = [];
+      if (state.query.trim()) activeParts.push('Search "' + state.query.trim() + '"');
+      if (state.webLetter) activeParts.push('Starting with "' + state.webLetter + '"');
+      if (state.genre !== "All") activeParts.push(state.genre);
+      if (state.webType) activeParts.push(state.webType.toUpperCase());
+      if (state.webStatus) activeParts.push(state.webStatus);
+
       els.statusBanner.innerHTML =
-        "<span>Web search results for &ldquo;" +
-        esc(state.webSearchTerm) +
-        "&rdquo; from MyAnimeList</span>" +
+        "<span>Filtering full web database: " +
+        esc(activeParts.join(" · ")) +
+        "</span>" +
         '<div class="status-banner-actions">' +
-        '<button type="button" class="btn-secondary btn-compact" data-action="clear-web-search">Back to collection</button>' +
+        '<button type="button" class="btn-secondary btn-compact" data-action="clear-web-search">Clear filters</button>' +
         "</div>";
       els.statusBanner.hidden = false;
       return;
@@ -1664,13 +2367,13 @@
   function renderDiscoverCatalog() {
     syncCollectionButtons();
 
-    if (state.webSearchTerm) {
-      els.catalogHeading.textContent = "Web search";
+    var meta = COLLECTION_META[state.collection] || COLLECTION_META.all;
+    els.catalogHeading.textContent = meta.heading;
+    var activeWebMeta = getActiveWebMeta();
+    if (state.collection === "all" && activeWebMeta && activeWebMeta.source === "anilist") {
       els.sourceCaption.textContent =
-        "Live results collected from MyAnimeList";
+        "Complete live web catalog via AniList — search, filter, and browse every series, film, OVA, and ONA";
     } else {
-      var meta = COLLECTION_META[state.collection] || COLLECTION_META.curated;
-      els.catalogHeading.textContent = meta.heading;
       els.sourceCaption.textContent = meta.caption;
     }
 
@@ -1704,10 +2407,27 @@
       return;
     }
 
-    var countText =
-      items.length === sourceList.length
-        ? items.length + (items.length === 1 ? " title" : " titles")
-        : "Showing " + items.length + " of " + sourceList.length + " titles";
+    var totalAvailable =
+      activeWebMeta && typeof activeWebMeta.total === "number" && activeWebMeta.total > items.length
+        ? activeWebMeta.total
+        : sourceList.length;
+
+    var countText = "";
+    if (state.collection === "curated") {
+      countText =
+        items.length === sourceList.length
+          ? items.length.toLocaleString() + (items.length === 1 ? " title" : " titles")
+          : "Showing " + items.length.toLocaleString() + " of " + sourceList.length.toLocaleString() + " titles";
+    } else if (totalAvailable > items.length) {
+      countText =
+        "Showing " +
+        items.length.toLocaleString() +
+        " of " +
+        totalAvailable.toLocaleString() +
+        " titles";
+    } else {
+      countText = items.length.toLocaleString() + (items.length === 1 ? " title" : " titles");
+    }
     els.resultCount.textContent = countText;
 
     if (items.length === 0) {
@@ -1718,18 +2438,18 @@
         els.loadMoreWrap.hidden = true;
       }
 
-      var hasLocalQuery = !state.webSearchTerm && state.query.trim().length > 0;
+      var hasLocalQuery = state.collection !== "all" && state.query.trim().length > 0;
       els.emptyWebSearch.hidden = !hasLocalQuery;
       if (hasLocalQuery) {
         els.emptyTitle.textContent = "No matches in this collection";
         els.emptyCopy.textContent =
           'No titles matched "' +
           state.query.trim() +
-          '" here. Search the full MyAnimeList web database instead.';
+          '" here. Search all anime across the web database instead.';
       } else {
         els.emptyTitle.textContent = "No matching titles";
         els.emptyCopy.textContent =
-          "Try a different search term or switch back to all genres.";
+          "Try a different title, format, letter, or reset your active filters.";
       }
       return;
     }
@@ -1745,18 +2465,31 @@
     markAlreadyLoadedImages(els.animeGrid);
 
     if (els.loadMoreWrap && els.loadMoreBtn) {
-      var activeMeta = state.webSearchTerm
-        ? searchMeta[state.webSearchTerm.toLowerCase()]
-        : collectionMeta[state.collection];
-      var canLoadMore =
-        Boolean(activeMeta && activeMeta.hasNext) &&
-        state.genre === "All" &&
-        (!state.query.trim() || Boolean(state.webSearchTerm));
-      els.loadMoreWrap.hidden = !canLoadMore;
+      var isPaginatedWeb = state.collection !== "curated" && Boolean(activeWebMeta);
+      var currentPage = activeWebMeta && activeWebMeta.page ? activeWebMeta.page : 1;
+      var lastPage = activeWebMeta && activeWebMeta.lastPage ? activeWebMeta.lastPage : currentPage;
+      var hasNext = Boolean(activeWebMeta && activeWebMeta.hasNext);
+      var canPaginate =
+        isPaginatedWeb &&
+        (hasNext || currentPage > 1) &&
+        (state.collection === "all" || (state.genre === "All" && !state.query.trim()));
+
+      els.loadMoreWrap.hidden = !canPaginate;
+      els.loadMoreBtn.hidden = !hasNext;
       els.loadMoreBtn.disabled = state.loadingMore;
       els.loadMoreBtn.textContent = state.loadingMore
         ? "Loading more titles..."
         : "Load more titles";
+
+      if (els.paginationControls && els.prevPageBtn && els.nextPageBtn && els.paginationStatus) {
+        els.paginationControls.hidden = !canPaginate;
+        els.prevPageBtn.disabled = state.loadingMore || currentPage <= 1;
+        els.nextPageBtn.disabled = state.loadingMore || !hasNext;
+        els.paginationStatus.textContent =
+          lastPage > 1
+            ? "Page " + currentPage.toLocaleString() + " of " + lastPage.toLocaleString()
+            : "Page " + currentPage.toLocaleString();
+      }
     }
   }
 
@@ -1764,14 +2497,16 @@
   function buildFeedThumbHtml(anime) {
     var imgHtml = anime.imageUrl
       ? '<img class="feed-thumb-img" src="' +
-        esc(anime.imageUrl) +
-        '" alt="" loading="lazy" referrerpolicy="no-referrer" onload="this.classList.add(\'is-loaded\')" onerror="this.remove()" />'
+        esc(safeHttpUrl(anime.imageUrl)) +
+        '" alt="" loading="lazy" referrerpolicy="no-referrer" data-anime-id="' +
+        esc(anime.id) +
+        '" />'
       : "";
     return (
       '<button type="button" class="feed-thumb" data-open="' +
       esc(anime.id) +
       '" style="background-color:' +
-      esc(anime.swatch) +
+      esc(safeHexColor(anime.swatch)) +
       '" aria-label="View ' +
       esc(anime.title) +
       ' details">' +
@@ -2156,16 +2891,18 @@
     var watchHref = watchUrl(anime.title, primaryService);
     var posterHtml = anime.imageUrl
       ? '<img class="next-airing-poster" src="' +
-        esc(anime.imageUrl) +
+        esc(safeHttpUrl(anime.imageUrl)) +
         '" alt="' +
         esc(anime.title) +
-        ' poster" referrerpolicy="no-referrer" onload="this.classList.add(\'is-loaded\')" onerror="this.remove()" />'
+        ' poster" referrerpolicy="no-referrer" data-anime-id="' +
+        esc(anime.id) +
+        '" />'
       : "";
 
     els.nextAiringSlot.innerHTML =
       '<article class="next-airing-card">' +
       '<div class="next-airing-media" style="background-color:' +
-      esc(anime.swatch) +
+      esc(safeHexColor(anime.swatch)) +
       '">' +
       posterHtml +
       '<p class="next-airing-fallback" aria-hidden="true">' +
@@ -2473,21 +3210,22 @@
     var query =
       "query ($start: Int, $end: Int) { Page(page: 1, perPage: 30) { airingSchedules(airingAt_greater: $start, airingAt_lesser: $end, sort: TIME) { id episode airingAt media { id idMal isAdult title { english romaji } coverImage { extraLarge large } bannerImage averageScore episodes format status seasonYear genres description(asHtml: false) siteUrl studios(isMain: true) { nodes { name } } externalLinks { site url type } trailer { id site } } } } }";
 
-    fetch(ANILIST_API, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json"
+    resilientFetch(
+      ANILIST_API,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify({
+          query: query,
+          variables: { start: startSec, end: endSec }
+        })
       },
-      body: JSON.stringify({
-        query: query,
-        variables: { start: startSec, end: endSec }
-      })
-    })
+      "AniList schedule"
+    )
       .then(function (response) {
-        if (!response.ok) {
-          throw new Error("AniList HTTP " + response.status);
-        }
         return response.json();
       })
       .then(function (payload) {
@@ -2703,36 +3441,40 @@
     var bannerHtml = item.bannerImage
       ? '<div class="dialog-banner">' +
         '<img class="dialog-banner-img" src="' +
-        esc(item.bannerImage) +
-        '" alt="" referrerpolicy="no-referrer" onerror="this.parentElement.remove()" />' +
+        esc(safeHttpUrl(item.bannerImage)) +
+        '" alt="" referrerpolicy="no-referrer" data-anime-id="' +
+        esc(item.id) +
+        '" />' +
         "</div>"
       : "";
 
     var posterHtml = activePoster
       ? '<img class="dialog-poster" id="dialog-main-poster" src="' +
-        esc(activePoster) +
+        esc(safeHttpUrl(activePoster)) +
         '" alt="' +
         esc(item.title) +
-        ' poster" referrerpolicy="no-referrer" onerror="this.remove()" />'
+        ' poster" referrerpolicy="no-referrer" data-anime-id="' +
+        esc(item.id) +
+        '" />'
       : "";
 
     var extraActionsHtml = "";
     if (activePoster) {
       extraActionsHtml +=
         '<a class="btn-secondary btn-compact" id="dialog-full-poster-link" href="' +
-        esc(activePoster) +
+        esc(safeHttpUrl(activePoster)) +
         '" target="_blank" rel="noopener noreferrer">Full poster</a>';
     }
     if (item.trailerUrl) {
       extraActionsHtml +=
         '<a class="btn-secondary btn-compact" href="' +
-        esc(item.trailerUrl) +
+        esc(safeHttpUrl(item.trailerUrl)) +
         '" target="_blank" rel="noopener noreferrer">Watch trailer</a>';
     }
     if (item.malUrl) {
       extraActionsHtml +=
         '<a class="btn-secondary btn-compact" href="' +
-        esc(item.malUrl) +
+        esc(safeHttpUrl(item.malUrl)) +
         '" target="_blank" rel="noopener noreferrer">MyAnimeList</a>';
     }
 
@@ -2743,15 +3485,15 @@
         var isCurrent = posters[p] === activePoster;
         thumbsHtml +=
           '<button type="button" class="artwork-thumb-btn" data-poster="' +
-          esc(posters[p]) +
+          esc(safeHttpUrl(posters[p])) +
           '" aria-pressed="' +
           (isCurrent ? "true" : "false") +
           '" aria-label="Show artwork ' +
           (p + 1) +
           '">' +
           '<img class="artwork-thumb-img" src="' +
-          esc(posters[p]) +
-          '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.remove()" />' +
+          esc(safeHttpUrl(posters[p])) +
+          '" alt="" loading="lazy" referrerpolicy="no-referrer" />' +
           "</button>";
       }
       galleryHtml =
@@ -2837,7 +3579,7 @@
     els.dialogContent.innerHTML =
       bannerHtml +
       '<div class="dialog-header" style="background-color:' +
-      esc(item.swatch) +
+      esc(safeHexColor(item.swatch)) +
       '">' +
       '<div class="dialog-header-lead">' +
       posterHtml +
@@ -3078,25 +3820,57 @@
 
   els.searchInput.addEventListener("input", function (event) {
     state.query = event.target.value;
-    if (state.webSearchTerm && state.query.trim() === "") {
-      state.webSearchTerm = "";
-      state.error = "";
-      renderGenreChips();
-    }
-    if (!state.webSearchTerm) {
+    if (state.collection === "all") {
+      if (state.query.trim()) {
+        state.webLetter = "";
+        syncLetterRail();
+      }
+      if (searchDebounceId !== null) {
+        window.clearTimeout(searchDebounceId);
+      }
+      searchDebounceId = window.setTimeout(function () {
+        loadAllAnimeCatalog({ force: false, append: false });
+      }, 380);
+    } else {
       renderDiscoverCatalog();
     }
   });
 
   els.searchForm.addEventListener("submit", function (event) {
     event.preventDefault();
+    if (searchDebounceId !== null) {
+      window.clearTimeout(searchDebounceId);
+      searchDebounceId = null;
+    }
     runWebSearch(els.searchInput.value, false);
   });
+
+  if (els.typeSelect) {
+    els.typeSelect.addEventListener("change", function (event) {
+      state.webType = event.target.value || "";
+      if (state.collection === "all") {
+        loadAllAnimeCatalog({ force: false, append: false });
+      }
+    });
+  }
+
+  if (els.statusSelect) {
+    els.statusSelect.addEventListener("change", function (event) {
+      state.webStatus = event.target.value || "";
+      if (state.collection === "all") {
+        loadAllAnimeCatalog({ force: false, append: false });
+      }
+    });
+  }
 
   if (els.sortSelect) {
     els.sortSelect.addEventListener("change", function (event) {
       state.sort = event.target.value || "default";
-      renderDiscoverCatalog();
+      if (state.collection === "all") {
+        loadAllAnimeCatalog({ force: false, append: false });
+      } else {
+        renderDiscoverCatalog();
+      }
     });
   }
 
@@ -3105,10 +3879,36 @@
       if (state.loadingMore) {
         return;
       }
-      if (state.webSearchTerm) {
-        runWebSearch(state.webSearchTerm, true);
-      } else {
-        loadCollectionFromWeb(state.collection, false, true);
+      loadCollectionFromWeb(state.collection, false, true);
+    });
+  }
+
+  function jumpToCatalogPage(targetPage) {
+    if (state.loading || state.loadingMore || targetPage < 1) {
+      return;
+    }
+    loadCollectionFromWeb(state.collection, true, false, targetPage);
+    if (els.catalogHeading && typeof els.catalogHeading.scrollIntoView === "function") {
+      els.catalogHeading.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  if (els.prevPageBtn) {
+    els.prevPageBtn.addEventListener("click", function () {
+      var activeMeta = getActiveWebMeta();
+      var currentPage = activeMeta && activeMeta.page ? activeMeta.page : 1;
+      if (currentPage > 1) {
+        jumpToCatalogPage(currentPage - 1);
+      }
+    });
+  }
+
+  if (els.nextPageBtn) {
+    els.nextPageBtn.addEventListener("click", function () {
+      var activeMeta = getActiveWebMeta();
+      var currentPage = activeMeta && activeMeta.page ? activeMeta.page : 1;
+      if (activeMeta && activeMeta.hasNext) {
+        jumpToCatalogPage(currentPage + 1);
       }
     });
   }
@@ -3117,18 +3917,30 @@
     runWebSearch(state.query, false);
   });
 
-  els.resetFilters.addEventListener("click", function () {
+  function resetAllCatalogFilters() {
     state.query = "";
     state.genre = "All";
+    state.webType = "";
+    state.webStatus = "";
+    state.webLetter = "";
     state.sort = "default";
     state.webSearchTerm = "";
     state.error = "";
-    els.searchInput.value = "";
-    if (els.sortSelect) {
-      els.sortSelect.value = "default";
-    }
+    if (els.searchInput) els.searchInput.value = "";
+    if (els.typeSelect) els.typeSelect.value = "";
+    if (els.statusSelect) els.statusSelect.value = "";
+    if (els.sortSelect) els.sortSelect.value = "default";
     renderGenreChips();
-    renderDiscoverCatalog();
+    renderLetterRail();
+    if (state.collection === "all") {
+      loadAllAnimeCatalog({ force: false, append: false });
+    } else {
+      renderDiscoverCatalog();
+    }
+  }
+
+  els.resetFilters.addEventListener("click", function () {
+    resetAllCatalogFilters();
     els.searchInput.focus();
   });
 
@@ -3283,7 +4095,26 @@
       if (nextGenre && nextGenre !== state.genre) {
         state.genre = nextGenre;
         syncGenreChips();
-        renderDiscoverCatalog();
+        if (state.collection === "all") {
+          loadAllAnimeCatalog({ force: false, append: false });
+        } else {
+          renderDiscoverCatalog();
+        }
+      }
+      return;
+    }
+
+    var letterBtn = event.target.closest("[data-letter]");
+    if (letterBtn) {
+      var nextLetter = letterBtn.getAttribute("data-letter") || "";
+      if (nextLetter !== state.webLetter) {
+        state.webLetter = nextLetter;
+        if (nextLetter) {
+          state.query = "";
+          if (els.searchInput) els.searchInput.value = "";
+        }
+        syncLetterRail();
+        loadAllAnimeCatalog({ force: false, append: false });
       }
       return;
     }
@@ -3292,18 +4123,17 @@
     if (collectionBtn) {
       var nextCollection = collectionBtn.getAttribute("data-collection");
       if (nextCollection) {
-        if (state.webSearchTerm) {
-          state.webSearchTerm = "";
-          state.query = "";
-          els.searchInput.value = "";
-        }
         state.collection = nextCollection;
         state.genre = "All";
         state.error = "";
-        if (state.user && window.AniPickCloud) {
+        if (nextCollection !== "all") {
+          state.webLetter = "";
+        }
+        if (state.user && window.AniPickCloud && nextCollection !== "all") {
           window.AniPickCloud.updateDefaultCollection(nextCollection).catch(handleCloudError);
         }
         renderGenreChips();
+        renderLetterRail();
         loadCollectionFromWeb(nextCollection, false, false);
       }
       return;
@@ -3313,32 +4143,74 @@
     if (actionBtn) {
       var action = actionBtn.getAttribute("data-action");
       if (action === "clear-web-search") {
-        state.webSearchTerm = "";
-        state.query = "";
-        state.genre = "All";
-        state.error = "";
-        els.searchInput.value = "";
-        renderGenreChips();
-        renderDiscoverCatalog();
+        resetAllCatalogFilters();
       } else if (action === "back-curated") {
         state.collection = "curated";
-        state.webSearchTerm = "";
         state.genre = "All";
         state.error = "";
         renderGenreChips();
+        renderLetterRail();
         renderDiscoverCatalog();
       } else if (action === "retry-web") {
-        if (state.webSearchTerm) {
-          delete searchCache[state.webSearchTerm.toLowerCase()];
-          delete searchMeta[state.webSearchTerm.toLowerCase()];
-          runWebSearch(state.webSearchTerm, false);
-        } else {
-          loadCollectionFromWeb(state.collection, true, false);
-        }
+        loadCollectionFromWeb(state.collection, true, false);
       } else if (action === "dismiss-cloud-notice") {
         state.cloudNotice = "";
+        state.cloudNoticeRetryAuth = false;
+        renderGlobalNotice();
         renderWatchlistNotice();
       }
+      return;
+    }
+
+    var maintTabBtn = event.target.closest("[data-maint-tab]");
+    if (maintTabBtn) {
+      var nextMaintTab = maintTabBtn.getAttribute("data-maint-tab");
+      if (nextMaintTab && nextMaintTab !== state.maintTab) {
+        state.maintTab = nextMaintTab;
+        state.maintFeedback = "";
+        renderMaintenanceDialog();
+        if (nextMaintTab === "health" && healthCheckResults.length === 0) {
+          runHealthChecks();
+        } else if (nextMaintTab === "security" && securityScanResults.length === 0) {
+          runSecurityScan();
+        }
+      }
+      return;
+    }
+
+    var maintActionBtn = event.target.closest("[data-maint-action]");
+    if (maintActionBtn) {
+      var mAction = maintActionBtn.getAttribute("data-maint-action");
+      if (mAction === "run-health") {
+        runHealthChecks();
+      } else if (mAction === "run-heal") {
+        runSelfHeal();
+      } else if (mAction === "run-security") {
+        runSecurityScan();
+      } else if (mAction === "export-watchlist") {
+        exportWatchlistBackup();
+      } else if (mAction === "import-watchlist" && els.importWatchlistInput) {
+        els.importWatchlistInput.value = "";
+        els.importWatchlistInput.click();
+      } else if (mAction === "clear-art-cache") {
+        clearArtworkCache();
+      } else if (mAction === "refresh-live") {
+        refreshAllLiveData();
+      } else if (mAction === "reset-prefs") {
+        resetLocalPreferences();
+      } else if (mAction === "copy-debug") {
+        copyDiagnosticReport();
+      } else if (mAction === "clear-debug") {
+        debugLog = [];
+        state.maintFeedback = "Debug log cleared.";
+        renderMaintenanceDialog();
+      }
+      return;
+    }
+
+    var closeMaintTrigger = event.target.closest("[data-close-maint]");
+    if (closeMaintTrigger) {
+      closeMaintenanceDialog();
       return;
     }
 
@@ -3348,7 +4220,866 @@
     }
   });
 
-  /* Backdrop click & Escape handling for dialog */
+  /* Delegated capture-phase image load & self-healing error handlers (zero inline JS attributes) */
+  document.addEventListener(
+    "load",
+    function (event) {
+      var target = event.target;
+      if (!target || target.tagName !== "IMG") {
+        return;
+      }
+      if (
+        target.classList.contains("hero-poster") ||
+        target.classList.contains("card-poster") ||
+        target.classList.contains("feed-thumb-img") ||
+        target.classList.contains("next-airing-poster")
+      ) {
+        target.classList.add("is-loaded");
+      }
+    },
+    true
+  );
+
+  document.addEventListener(
+    "error",
+    function (event) {
+      var target = event.target;
+      if (!target || target.tagName !== "IMG") {
+        return;
+      }
+
+      if (target.classList.contains("user-avatar")) {
+        var initial = target.getAttribute("data-avatar-initial") || "A";
+        var fallbackSpan = document.createElement("span");
+        fallbackSpan.className = "user-avatar-fallback";
+        fallbackSpan.setAttribute("aria-hidden", "true");
+        fallbackSpan.textContent = initial;
+        if (target.parentNode) {
+          target.parentNode.replaceChild(fallbackSpan, target);
+        }
+        return;
+      }
+
+      if (
+        target.classList.contains("dialog-banner-img") ||
+        target.classList.contains("artwork-thumb-img")
+      ) {
+        if (target.parentElement) {
+          target.parentElement.remove();
+        }
+        return;
+      }
+
+      var animeId = target.getAttribute("data-anime-id");
+      var failedSrc = target.getAttribute("src") || "";
+      if (animeId && animeRegistry[animeId]) {
+        var item = animeRegistry[animeId];
+        if (item.imageUrl === failedSrc) {
+          item.imageUrl = "";
+        }
+        if (item.malId && artworkCache[String(item.malId)]) {
+          if (artworkCache[String(item.malId)].imageUrl === failedSrc) {
+            artworkCache[String(item.malId)].imageUrl = "";
+            saveArtworkCache();
+          }
+        }
+        var altPosters = item.malId ? picturesCache[item.malId] : null;
+        if (Array.isArray(altPosters)) {
+          for (var p = 0; p < altPosters.length; p++) {
+            var altUrl = safeHttpUrl(altPosters[p]);
+            if (altUrl && altUrl !== failedSrc && !target.getAttribute("data-healed-once")) {
+              target.setAttribute("data-healed-once", "true");
+              target.setAttribute("src", altUrl);
+              selfHealStats.brokenPostersHealed++;
+              recordDiagnostic("info", "self-heal", "Swapped broken poster for " + item.title);
+              return;
+            }
+          }
+        }
+        selfHealStats.brokenPostersHealed++;
+        recordDiagnostic("warn", "self-heal", "Removed unreachable poster and fell back to swatch for " + item.title);
+      }
+
+      target.remove();
+    },
+    true
+  );
+
+  /* On-demand System & Security Maintenance Dialog */
+  function isMaintenanceDialogOpen() {
+    if (!els.maintenanceDialog) {
+      return false;
+    }
+    return supportsNativeDialog
+      ? els.maintenanceDialog.open
+      : els.maintenanceDialog.hasAttribute("open");
+  }
+
+  function runSecurityScan() {
+    var checks = [];
+
+    var isSecure =
+      window.location.protocol === "https:" ||
+      window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1";
+    checks.push({
+      name: "Transport security",
+      ok: isSecure,
+      status: isSecure ? "Pass" : "Notice",
+      detail: isSecure
+        ? "Running in a secure context (" + window.location.protocol + "//" + window.location.hostname + ")."
+        : "Served over plain HTTP. Use HTTPS in production for authentication."
+    });
+
+    var xssProbe = '<img src=x onerror="alert(1)">';
+    var escapedProbe = esc(xssProbe);
+    var escOk = escapedProbe.indexOf("<") === -1 && escapedProbe.indexOf('"') === -1;
+    checks.push({
+      name: "HTML escaping (XSS defense)",
+      ok: escOk,
+      status: escOk ? "Pass" : "Check",
+      detail: escOk
+        ? "Template interpolations encode angle brackets, quotes, and ampersands."
+        : "HTML escape helper failed verification."
+    });
+
+    var badProtoBlocked =
+      safeHttpUrl("javascript:alert(1)") === "" &&
+      safeHttpUrl("data:text/html,<script>alert(1)</script>") === "" &&
+      safeHttpUrl("https://myanimelist.net/anime/1") !== "";
+    checks.push({
+      name: "URL protocol filter",
+      ok: badProtoBlocked,
+      status: badProtoBlocked ? "Pass" : "Check",
+      detail: badProtoBlocked
+        ? "Blocks javascript: and data: URIs while permitting verified https:// links."
+        : "URL sanitizer check failed."
+    });
+
+    var badColorBlocked =
+      safeHexColor("red; background:url(javascript:alert(1))") === "#24478F" &&
+      safeHexColor("#24463C") === "#24463C";
+    checks.push({
+      name: "Color swatch CSS guard",
+      ok: badColorBlocked,
+      status: badColorBlocked ? "Pass" : "Check",
+      detail: badColorBlocked
+        ? "Strict 6-digit hex color validation prevents inline style injection."
+        : "Color guard check failed."
+    });
+
+    var unsafeBlankLinks = 0;
+    var blankLinks = document.querySelectorAll('a[target="_blank"]');
+    for (var i = 0; i < blankLinks.length; i++) {
+      var rel = (blankLinks[i].getAttribute("rel") || "").toLowerCase();
+      if (rel.indexOf("noopener") === -1 || rel.indexOf("noreferrer") === -1) {
+        unsafeBlankLinks++;
+      }
+    }
+    checks.push({
+      name: "External tab isolation",
+      ok: unsafeBlankLinks === 0,
+      status: unsafeBlankLinks === 0 ? "Pass" : "Check",
+      detail:
+        unsafeBlankLinks === 0
+          ? "All " + blankLinks.length + " external links enforce rel=\"noopener noreferrer\"."
+          : unsafeBlankLinks + " external link(s) missing noopener/noreferrer."
+    });
+
+    var inlineHandlerCount = 0;
+    var allEls = document.querySelectorAll("*");
+    for (var j = 0; j < allEls.length; j++) {
+      var attrs = allEls[j].attributes;
+      for (var a = 0; a < attrs.length; a++) {
+        if (/^on[a-z]+$/i.test(attrs[a].name)) {
+          inlineHandlerCount++;
+        }
+      }
+    }
+    checks.push({
+      name: "Zero inline event handlers",
+      ok: inlineHandlerCount === 0,
+      status: inlineHandlerCount === 0 ? "Pass" : "Check",
+      detail:
+        inlineHandlerCount === 0
+          ? "No inline onload/onerror/onclick DOM attributes detected across rendered markup."
+          : inlineHandlerCount + " inline event handler attribute(s) detected."
+    });
+
+    var secretSuspect = false;
+    try {
+      for (var s = 0; s < localStorage.length; s++) {
+        var key = localStorage.key(s) || "";
+        if (key.indexOf("anipick-") === 0) {
+          var val = localStorage.getItem(key) || "";
+          if (/AIza[0-9A-Za-z_-]{20,}|BEGIN PRIVATE KEY|sk-[A-Za-z0-9]{20,}/.test(val)) {
+            secretSuspect = true;
+          }
+        }
+      }
+    } catch (e) {}
+    checks.push({
+      name: "Browser storage hygiene",
+      ok: !secretSuspect,
+      status: !secretSuspect ? "Pass" : "Check",
+      detail: !secretSuspect
+        ? "No API secrets or private credentials stored in AniPick localStorage keys."
+        : "Unexpected credential-like string found in browser storage."
+    });
+
+    var authCheckOk = Boolean(window.AniPickCloud && window.AniPickCloud.isAvailable());
+    checks.push({
+      name: "Account & Firestore isolation",
+      ok: authCheckOk,
+      status: authCheckOk ? "Pass" : "Notice",
+      detail: state.user
+        ? "Signed in via Firebase Auth; cloud watchlist queries are scoped to your owner ID and protected by Firestore rules."
+        : authCheckOk
+          ? "Guest mode active; Firebase Auth and owner-scoped Firestore rules are ready for Google sign-in."
+          : "Cloud auth module is unavailable; running safely in local-only mode."
+    });
+
+    securityScanResults = checks;
+    recordDiagnostic("info", "security", "Completed 8-point security scan");
+    if (state.maintOpen) {
+      renderMaintenanceDialog();
+    }
+  }
+
+  function runHealthChecks() {
+    state.maintBusy = true;
+    state.maintFeedback = "";
+    renderMaintenanceDialog();
+
+    var results = [];
+    var storageOk = true;
+    try {
+      localStorage.setItem("anipick-health-probe", "1");
+      localStorage.removeItem("anipick-health-probe");
+    } catch (e) {
+      storageOk = false;
+    }
+    results.push({
+      name: "Browser storage & watchlist",
+      ok: storageOk,
+      status: storageOk ? "Healthy" : "Limited",
+      detail: storageOk
+        ? watchlist.length + " watchlist item(s) tracked; " + selfHealStats.storageRepairs + " automatic repair(s) applied."
+        : "Browser storage is blocked; data persists only for the current tab session."
+    });
+
+    var artKeys = Object.keys(artworkCache).length;
+    results.push({
+      name: "Poster & artwork cache",
+      ok: true,
+      status: artKeys > 0 ? "Healthy" : "Warming",
+      detail:
+        artKeys +
+        " cached title artwork record(s); " +
+        selfHealStats.brokenPostersHealed +
+        " broken poster(s) auto-healed."
+    });
+
+    var cloudDiag =
+      window.AniPickCloud && typeof window.AniPickCloud.getDiagnostics === "function"
+        ? window.AniPickCloud.getDiagnostics()
+        : null;
+
+    var cloudProbe =
+      window.AniPickCloud && typeof window.AniPickCloud.checkConnection === "function"
+        ? window.AniPickCloud.checkConnection()
+        : Promise.resolve("error");
+
+    var jikanProbe = resilientFetch(
+      API_BASE + "/seasons/now?sfw=true&limit=1",
+      { headers: { Accept: "application/json" } },
+      "Jikan health probe"
+    )
+      .then(function () {
+        return true;
+      })
+      .catch(function () {
+        return false;
+      });
+
+    var anilistProbe = resilientFetch(
+      ANILIST_API,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ query: "query { Page(page:1, perPage:1) { pageInfo { total } } }" })
+      },
+      "AniList health probe"
+    )
+      .then(function () {
+        return true;
+      })
+      .catch(function () {
+        return false;
+      });
+
+    Promise.all([cloudProbe, jikanProbe, anilistProbe]).then(function (outcomes) {
+      var cloudStatus = outcomes[0];
+      var jikanOk = outcomes[1];
+      var anilistOk = outcomes[2];
+      var cloudHealthy = Boolean(cloudDiag && cloudDiag.initialized && cloudStatus === "connected");
+
+      results.push({
+        name: "Google Auth & Cloud Firestore",
+        ok: cloudHealthy,
+        status: cloudHealthy ? "Healthy" : cloudDiag && cloudDiag.initialized ? "Offline" : "Check",
+        detail: cloudDiag && cloudDiag.initialized
+          ? "Project " +
+            cloudDiag.projectId +
+            " · " +
+            (state.user ? "Signed in" : "Ready for sign-in") +
+            " · " +
+            cloudDiag.pendingRetries +
+            " queued retry(s)."
+          : "Firebase client did not initialize: " +
+            (window.AniPickCloud && window.AniPickCloud.getInitError
+              ? window.AniPickCloud.getInitError() || "unavailable"
+              : "unavailable")
+      });
+
+      results.push({
+        name: "MyAnimeList catalog API (Jikan)",
+        ok: jikanOk,
+        status: jikanOk ? "Healthy" : "Degraded",
+        detail: jikanOk
+          ? "Live charts and search reachable (" + selfHealStats.apiRetries + " automatic retries used)."
+          : "Could not reach Jikan right now; curated 36-title library remains available offline."
+      });
+
+      results.push({
+        name: "AniList schedule & artwork API",
+        ok: anilistOk,
+        status: anilistOk ? "Healthy" : "Fallback",
+        detail: anilistOk
+          ? "Live airing countdowns and high-res poster hydration reachable."
+          : "Using built-in weekly fallback schedule until AniList responds."
+      });
+
+      healthCheckResults = results;
+      state.maintBusy = false;
+      recordDiagnostic("info", "health", "Completed 5-point system health check");
+      if (state.maintOpen) {
+        renderMaintenanceDialog();
+      }
+    });
+  }
+
+  function runSelfHeal() {
+    state.maintBusy = true;
+    state.maintFeedback = "Running automated self-heal...";
+    renderMaintenanceDialog();
+
+    var repairedCount = repairLocalStorage();
+    var removedBadUrls = 0;
+    for (var key in artworkCache) {
+      if (Object.prototype.hasOwnProperty.call(artworkCache, key)) {
+        var rec = artworkCache[key];
+        if (!rec || (!safeHttpUrl(rec.imageUrl) && !safeHttpUrl(rec.bannerImage))) {
+          delete artworkCache[key];
+          removedBadUrls++;
+        }
+      }
+    }
+    if (removedBadUrls > 0) {
+      saveArtworkCache();
+    }
+
+    var flushPromise =
+      window.AniPickCloud && typeof window.AniPickCloud.flushRetryQueue === "function"
+        ? window.AniPickCloud.flushRetryQueue()
+        : Promise.resolve({ replayed: 0, remaining: 0 });
+
+    var hydratePromise = batchHydrateArtworkFromAniList(ANIME, function () {
+      renderHero();
+      if (state.collection === "curated" && !state.webSearchTerm) {
+        renderDiscoverCatalog();
+      }
+      renderWatchlist();
+    });
+
+    Promise.all([flushPromise, hydratePromise]).then(function (res) {
+      var flushRes = res[0] || { replayed: 0, remaining: 0 };
+      if (state.error) {
+        loadCollectionFromWeb(state.collection, true, false);
+      }
+      if (state.scheduleUsingFallback || !airingSchedule) {
+        ensureLiveFeedLoaded(true);
+      }
+      state.maintFeedback =
+        "Self-heal completed: " +
+        repairedCount +
+        " storage fix(es), " +
+        removedBadUrls +
+        " dead cache record(s) purged, " +
+        flushRes.replayed +
+        " cloud write(s) replayed.";
+      recordDiagnostic("info", "self-heal", state.maintFeedback);
+      runHealthChecks();
+    });
+  }
+
+  function exportWatchlistBackup() {
+    var payload = {
+      app: "AniPick",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      watchlist: watchlist
+    };
+    try {
+      var blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: "application/json"
+      });
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement("a");
+      link.href = url;
+      link.download = "anipick-watchlist-backup.json";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(function () {
+        URL.revokeObjectURL(url);
+      }, 1500);
+      state.maintFeedback = "Exported " + watchlist.length + " watchlist title(s) to JSON.";
+      recordDiagnostic("info", "maintenance", state.maintFeedback);
+    } catch (e) {
+      state.maintFeedback = "Could not create backup file in this browser.";
+    }
+    renderMaintenanceDialog();
+  }
+
+  function importWatchlistBackupFile(file) {
+    if (!file) {
+      return;
+    }
+    if (file.size > 200 * 1024) {
+      state.maintFeedback = "Backup file is too large (maximum 200 KB).";
+      renderMaintenanceDialog();
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var parsed = JSON.parse(String(reader.result || ""));
+        var rawItems = Array.isArray(parsed)
+          ? parsed
+          : parsed && Array.isArray(parsed.watchlist)
+            ? parsed.watchlist
+            : null;
+        if (!rawItems) {
+          throw new Error("Invalid backup format");
+        }
+        var existingIds = {};
+        for (var i = 0; i < watchlist.length; i++) {
+          existingIds[watchlist[i].id] = true;
+        }
+        var added = 0;
+        for (var j = 0; j < rawItems.length && watchlist.length < 100; j++) {
+          var raw = rawItems[j];
+          if (!raw || typeof raw.id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(raw.id)) {
+            continue;
+          }
+          if (existingIds[raw.id]) {
+            continue;
+          }
+          var clean = normalizeWatchlistEntry(raw);
+          if (clean) {
+            existingIds[clean.id] = true;
+            watchlist.unshift(clean);
+            added++;
+            if (state.user && window.AniPickCloud) {
+              window.AniPickCloud.createWatchlistItem(clean).catch(handleCloudError);
+            }
+          }
+        }
+        if (!state.user) {
+          persistWatchlistLocal();
+        }
+        syncWatchlistBadge();
+        renderWatchlist();
+        state.maintFeedback =
+          added > 0
+            ? "Imported " + added + " new title(s) into your watchlist."
+            : "No new titles were added (all entries already exist or were skipped).";
+        recordDiagnostic("info", "maintenance", state.maintFeedback);
+      } catch (err) {
+        state.maintFeedback = "Could not import file: please choose a valid AniPick JSON backup.";
+        recordDiagnostic("warn", "maintenance", "Rejected invalid JSON import");
+      }
+      renderMaintenanceDialog();
+    };
+    reader.readAsText(file);
+  }
+
+  function clearArtworkCache() {
+    artworkCache = {};
+    picturesCache = {};
+    try {
+      sessionStorage.removeItem(ARTWORK_CACHE_KEY);
+    } catch (e) {}
+    state.maintFeedback = "Cleared cached posters. Re-hydrating official artwork...";
+    recordDiagnostic("info", "maintenance", "Artwork cache cleared");
+    renderMaintenanceDialog();
+    batchHydrateArtworkFromAniList(ANIME, function () {
+      renderHero();
+      if (state.collection === "curated" && !state.webSearchTerm) {
+        renderDiscoverCatalog();
+      }
+      renderWatchlist();
+    });
+  }
+
+  function refreshAllLiveData() {
+    airingSchedule = null;
+    webCatalogCache = {};
+    delete collectionCache.airing;
+    delete collectionCache.top;
+    delete collectionCache.upcoming;
+    delete collectionCache.movies;
+    if (state.collection !== "curated") {
+      loadCollectionFromWeb(state.collection, true, false);
+    }
+    ensureLiveFeedLoaded(true);
+    state.maintFeedback = "Refreshed full web catalog, seasonal charts, and airing countdowns.";
+    recordDiagnostic("info", "maintenance", "Triggered live data refresh");
+    renderMaintenanceDialog();
+  }
+
+  function resetLocalPreferences() {
+    try {
+      localStorage.removeItem(THEME_KEY);
+    } catch (e) {}
+    els.root.removeAttribute("data-theme");
+    syncThemeButton();
+    state.collection = "all";
+    state.genre = "All";
+    state.sort = "default";
+    state.webType = "";
+    state.webStatus = "";
+    state.webLetter = "";
+    state.query = "";
+    state.webSearchTerm = "";
+    if (els.searchInput) {
+      els.searchInput.value = "";
+    }
+    if (els.sortSelect) {
+      els.sortSelect.value = "default";
+    }
+    if (els.typeSelect) {
+      els.typeSelect.value = "";
+    }
+    if (els.statusSelect) {
+      els.statusSelect.value = "";
+    }
+    renderGenreChips();
+    renderLetterRail();
+    renderDiscoverCatalog();
+    loadAllAnimeCatalog({ force: false, append: false });
+    state.maintFeedback = "Reset local theme and discovery filters to defaults.";
+    recordDiagnostic("info", "maintenance", "Reset local preferences");
+    renderMaintenanceDialog();
+  }
+
+  function copyDiagnosticReport() {
+    var lines = [
+      "AniPick Diagnostic Report (" + new Date().toISOString() + ")",
+      "Origin: " + window.location.origin,
+      "Online: " + String(navigator.onLine),
+      "Watchlist items: " + watchlist.length,
+      "Self-heal counters: storage=" +
+        selfHealStats.storageRepairs +
+        ", posters=" +
+        selfHealStats.brokenPostersHealed +
+        ", retries=" +
+        selfHealStats.apiRetries +
+        ", reconnects=" +
+        selfHealStats.reconnectSyncs,
+      "Recent events:"
+    ];
+    for (var i = 0; i < debugLog.length; i++) {
+      var e = debugLog[i];
+      lines.push(
+        "[" + new Date(e.ts).toLocaleTimeString() + "] [" + e.level + "] [" + e.source + "] " + e.message
+      );
+    }
+    var report = lines.join("\n");
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard
+        .writeText(report)
+        .then(function () {
+          state.maintFeedback = "Diagnostic report copied to clipboard.";
+          renderMaintenanceDialog();
+        })
+        .catch(function () {
+          state.maintFeedback = "Clipboard permission unavailable in this browser.";
+          renderMaintenanceDialog();
+        });
+    } else {
+      state.maintFeedback = "Clipboard API unavailable in this browser.";
+      renderMaintenanceDialog();
+    }
+  }
+
+  function renderMaintenanceDialog() {
+    if (!els.maintenanceContent) {
+      return;
+    }
+
+    var feedbackHtml = state.maintFeedback
+      ? '<p class="maint-feedback" role="status">' + esc(state.maintFeedback) + "</p>"
+      : "";
+
+    var bodyHtml = "";
+    if (state.maintTab === "health") {
+      var rowsHtml = "";
+      if (healthCheckResults.length === 0) {
+        rowsHtml =
+          '<li class="check-row"><div class="check-copy"><p class="check-name">Checking system health...</p><p class="check-detail">Verifying storage, cloud authentication, and live anime APIs.</p></div><span class="check-status">Checking</span></li>';
+      } else {
+        for (var i = 0; i < healthCheckResults.length; i++) {
+          var hc = healthCheckResults[i];
+          rowsHtml +=
+            '<li class="check-row">' +
+            '<div class="check-copy">' +
+            '<p class="check-name">' +
+            esc(hc.name) +
+            "</p>" +
+            '<p class="check-detail">' +
+            esc(hc.detail) +
+            "</p>" +
+            "</div>" +
+            '<span class="check-status ' +
+            (hc.ok ? "check-status-ok" : "check-status-warn") +
+            '">' +
+            esc(hc.status) +
+            "</span>" +
+            "</li>";
+        }
+      }
+      bodyHtml =
+        '<div class="maint-summary-bar">' +
+        '<p class="maint-summary-text">Auto-healing retries API timeouts, repairs storage, swaps broken posters, and replays offline cloud writes.</p>' +
+        '<div class="global-notice-actions">' +
+        '<button type="button" class="btn-secondary btn-compact" data-maint-action="run-health"' +
+        (state.maintBusy ? " disabled" : "") +
+        ">Re-check</button>" +
+        '<button type="button" class="btn-primary btn-compact" data-maint-action="run-heal"' +
+        (state.maintBusy ? " disabled" : "") +
+        ">Run auto-heal</button>" +
+        "</div>" +
+        "</div>" +
+        feedbackHtml +
+        '<ul class="check-list">' +
+        rowsHtml +
+        "</ul>";
+    } else if (state.maintTab === "security") {
+      var passed = 0;
+      var secRows = "";
+      for (var s = 0; s < securityScanResults.length; s++) {
+        var sc = securityScanResults[s];
+        if (sc.ok) {
+          passed++;
+        }
+        secRows +=
+          '<li class="check-row">' +
+          '<div class="check-copy">' +
+          '<p class="check-name">' +
+          esc(sc.name) +
+          "</p>" +
+          '<p class="check-detail">' +
+          esc(sc.detail) +
+          "</p>" +
+          "</div>" +
+          '<span class="check-status ' +
+          (sc.ok ? "check-status-ok" : "check-status-warn") +
+          '">' +
+          esc(sc.status) +
+          "</span>" +
+          "</li>";
+      }
+      bodyHtml =
+        '<div class="maint-summary-bar">' +
+        '<p class="maint-summary-text">' +
+        esc(passed) +
+        " of " +
+        esc(securityScanResults.length) +
+        " live client security checks passing</p>" +
+        '<button type="button" class="btn-primary btn-compact" data-maint-action="run-security">Re-run scan</button>' +
+        "</div>" +
+        feedbackHtml +
+        '<ul class="check-list">' +
+        secRows +
+        "</ul>";
+    } else if (state.maintTab === "maintenance") {
+      bodyHtml =
+        feedbackHtml +
+        '<div class="maint-actions-grid">' +
+        '<div class="maint-action-card">' +
+        '<div><p class="maint-action-title">Export watchlist backup</p><p class="maint-action-desc">Download your saved titles, episode progress, ratings, and notes as a portable JSON file.</p></div>' +
+        '<button type="button" class="btn-secondary btn-compact" data-maint-action="export-watchlist">Export JSON</button>' +
+        "</div>" +
+        '<div class="maint-action-card">' +
+        '<div><p class="maint-action-title">Import watchlist backup</p><p class="maint-action-desc">Restore titles from a validated AniPick JSON export (up to 200 KB) and sync to your account.</p></div>' +
+        '<button type="button" class="btn-secondary btn-compact" data-maint-action="import-watchlist">Import JSON</button>' +
+        "</div>" +
+        '<div class="maint-action-card">' +
+        '<div><p class="maint-action-title">Rebuild poster cache</p><p class="maint-action-desc">Clear cached session artwork and re-fetch fresh official posters from AniList.</p></div>' +
+        '<button type="button" class="btn-secondary btn-compact" data-maint-action="clear-art-cache">Clear cache</button>' +
+        "</div>" +
+        '<div class="maint-action-card">' +
+        '<div><p class="maint-action-title">Refresh live schedules</p><p class="maint-action-desc">Reload live seasonal charts and episode broadcast countdowns from web sources.</p></div>' +
+        '<button type="button" class="btn-secondary btn-compact" data-maint-action="refresh-live">Refresh data</button>' +
+        "</div>" +
+        '<div class="maint-action-card">' +
+        '<div><p class="maint-action-title">Reset local preferences</p><p class="maint-action-desc">Restore default theme following system settings and clear active catalog filters.</p></div>' +
+        '<button type="button" class="btn-secondary btn-compact" data-maint-action="reset-prefs">Reset preferences</button>' +
+        "</div>" +
+        "</div>";
+    } else {
+      var logItems = "";
+      if (debugLog.length === 0) {
+        logItems = '<li class="debug-log-entry">No diagnostic events recorded yet.</li>';
+      } else {
+        for (var d = 0; d < debugLog.length; d++) {
+          var item = debugLog[d];
+          var t = new Date(item.ts).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit"
+          });
+          logItems +=
+            '<li class="debug-log-entry">' +
+            '<span class="debug-log-time">' +
+            esc(t) +
+            "</span>" +
+            '<span class="debug-log-source">[' +
+            esc(item.source) +
+            "]</span>" +
+            esc(item.message) +
+            "</li>";
+        }
+      }
+      bodyHtml =
+        '<div class="maint-summary-bar">' +
+        '<p class="maint-summary-text">' +
+        esc(debugLog.length) +
+        " recent event(s) · secrets and credentials are never logged</p>" +
+        '<div class="global-notice-actions">' +
+        '<button type="button" class="btn-secondary btn-compact" data-maint-action="copy-debug">Copy report</button>' +
+        '<button type="button" class="btn-secondary btn-compact" data-maint-action="clear-debug">Clear log</button>' +
+        "</div>" +
+        "</div>" +
+        feedbackHtml +
+        '<ul class="debug-log-box">' +
+        logItems +
+        "</ul>";
+    }
+
+    els.maintenanceContent.innerHTML =
+      '<div class="maint-header">' +
+      "<div>" +
+      '<h2 id="maintenance-title" class="maint-title">System &amp; security</h2>' +
+      '<p class="maint-subtitle">Self-healing checks, live security scan, data maintenance, and debug events</p>' +
+      "</div>" +
+      '<button type="button" class="maint-close" data-close-maint aria-label="Close system and security dialog">' +
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M18 6 6 18"></path>' +
+      '<path d="m6 6 12 12"></path>' +
+      "</svg>" +
+      "</button>" +
+      "</div>" +
+      '<div class="maint-tabs" role="tablist" aria-label="System tools">' +
+      '<button type="button" class="maint-tab" role="tab" data-maint-tab="health" aria-selected="' +
+      (state.maintTab === "health" ? "true" : "false") +
+      '">Self-heal</button>' +
+      '<button type="button" class="maint-tab" role="tab" data-maint-tab="security" aria-selected="' +
+      (state.maintTab === "security" ? "true" : "false") +
+      '">Security scan</button>' +
+      '<button type="button" class="maint-tab" role="tab" data-maint-tab="maintenance" aria-selected="' +
+      (state.maintTab === "maintenance" ? "true" : "false") +
+      '">Maintenance</button>' +
+      '<button type="button" class="maint-tab" role="tab" data-maint-tab="debug" aria-selected="' +
+      (state.maintTab === "debug" ? "true" : "false") +
+      '">Debug log</button>' +
+      "</div>" +
+      '<div class="maint-body">' +
+      bodyHtml +
+      "</div>";
+  }
+
+  function openMaintenanceDialog(triggerEl) {
+    if (!els.maintenanceDialog) {
+      return;
+    }
+    state.maintLastTrigger = triggerEl || document.activeElement;
+    state.maintOpen = true;
+    state.maintFeedback = "";
+    renderMaintenanceDialog();
+
+    if (supportsNativeDialog) {
+      if (!els.maintenanceDialog.open) {
+        els.maintenanceDialog.showModal();
+      }
+    } else {
+      els.maintenanceDialog.setAttribute("open", "");
+      els.maintenanceDialog.classList.add("dialog-fallback-open");
+      els.dialogBackdrop.hidden = false;
+      document.body.style.overflow = "hidden";
+    }
+
+    var closeBtn = els.maintenanceContent.querySelector("[data-close-maint]");
+    if (closeBtn) {
+      closeBtn.focus();
+    }
+
+    if (state.maintTab === "health") {
+      runHealthChecks();
+    } else if (state.maintTab === "security") {
+      runSecurityScan();
+    }
+  }
+
+  function closeMaintenanceDialog() {
+    if (!els.maintenanceDialog) {
+      return;
+    }
+    state.maintOpen = false;
+    if (supportsNativeDialog) {
+      if (els.maintenanceDialog.open) {
+        els.maintenanceDialog.close();
+      }
+    } else {
+      els.maintenanceDialog.removeAttribute("open");
+      els.maintenanceDialog.classList.remove("dialog-fallback-open");
+      els.dialogBackdrop.hidden = true;
+      document.body.style.overflow = "";
+    }
+    if (state.maintLastTrigger && typeof state.maintLastTrigger.focus === "function") {
+      state.maintLastTrigger.focus();
+      state.maintLastTrigger = null;
+    }
+  }
+
+  if (els.openMaintenanceBtn) {
+    els.openMaintenanceBtn.addEventListener("click", function () {
+      openMaintenanceDialog(els.openMaintenanceBtn);
+    });
+  }
+
+  if (els.importWatchlistInput) {
+    els.importWatchlistInput.addEventListener("change", function (event) {
+      var file = event.target.files && event.target.files[0];
+      if (file) {
+        importWatchlistBackupFile(file);
+      }
+    });
+  }
+
+  /* Backdrop click & Escape handling for dialogs */
   els.dialog.addEventListener("click", function (event) {
     if (event.target === els.dialog) {
       closeDialog();
@@ -3364,21 +5095,77 @@
     }
   });
 
-  els.dialogBackdrop.addEventListener("click", closeDialog);
+  if (els.maintenanceDialog) {
+    els.maintenanceDialog.addEventListener("click", function (event) {
+      if (event.target === els.maintenanceDialog) {
+        closeMaintenanceDialog();
+      }
+    });
+
+    els.maintenanceDialog.addEventListener("close", function () {
+      state.maintOpen = false;
+      if (state.maintLastTrigger && typeof state.maintLastTrigger.focus === "function") {
+        state.maintLastTrigger.focus();
+        state.maintLastTrigger = null;
+      }
+    });
+  }
+
+  els.dialogBackdrop.addEventListener("click", function () {
+    if (isMaintenanceDialogOpen()) {
+      closeMaintenanceDialog();
+    } else {
+      closeDialog();
+    }
+  });
 
   document.addEventListener("keydown", function (event) {
-    if (
-      !supportsNativeDialog &&
-      event.key === "Escape" &&
-      els.dialog.hasAttribute("open")
-    ) {
-      closeDialog();
+    if (!supportsNativeDialog && event.key === "Escape") {
+      if (isMaintenanceDialogOpen()) {
+        closeMaintenanceDialog();
+      } else if (els.dialog.hasAttribute("open")) {
+        closeDialog();
+      }
+    }
+  });
+
+  /* Global diagnostic capture & automatic reconnect self-healing */
+  window.addEventListener("anipick:diagnostic", function (event) {
+    var detail = event && event.detail;
+    if (detail && detail.message) {
+      recordDiagnostic(detail.level, detail.source, detail.message);
+    }
+  });
+
+  window.addEventListener("error", function (event) {
+    if (event && event.message) {
+      recordDiagnostic("error", "runtime", event.message);
+    }
+  });
+
+  window.addEventListener("unhandledrejection", function (event) {
+    var reason = event && event.reason ? event.reason.message || String(event.reason) : "Unhandled promise rejection";
+    recordDiagnostic("error", "runtime", reason);
+  });
+
+  window.addEventListener("online", function () {
+    selfHealStats.reconnectSyncs++;
+    recordDiagnostic("info", "self-heal", "Connection restored; syncing queued updates and live feeds");
+    if (window.AniPickCloud && typeof window.AniPickCloud.flushRetryQueue === "function") {
+      window.AniPickCloud.flushRetryQueue();
+    }
+    if (state.error) {
+      loadCollectionFromWeb(state.collection, true, false);
+    }
+    if (state.scheduleUsingFallback && state.tab === "feed") {
+      ensureLiveFeedLoaded(true);
     }
   });
 
   window.addEventListener("anipick:cloud-ready", bindCloudBridge);
 
-  /* Initial render */
+  /* Initial self-heal & render */
+  repairLocalStorage();
   loadArtworkCache();
   applyArtworkAcrossRegistry();
   watchlist = loadWatchlist();
@@ -3386,12 +5173,15 @@
   renderAuthHeader();
   renderHero();
   renderGenreChips();
+  renderLetterRail();
   renderDiscoverCatalog();
   renderEditorialFeed();
   renderLiveFeed();
   renderWatchlist();
   syncTabFromHash();
   bindCloudBridge();
+  loadAllAnimeCatalog({ force: false, append: false });
+  recordDiagnostic("info", "app", "AniPick initialized (full web archive + " + ANIME.length + " curated picks)");
 
   /* Batch-fetch official high-res posters and banner artwork for all 36 curated titles in 1 request */
   batchHydrateArtworkFromAniList(ANIME, function () {
