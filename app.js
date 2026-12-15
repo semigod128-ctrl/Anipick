@@ -109,6 +109,7 @@
     lastTrigger: null,
     activeDialogId: null,
     activePosterUrl: "",
+    dialogHistory: [],
     maintOpen: false,
     maintTab: "health",
     maintBusy: false,
@@ -129,6 +130,8 @@
   var activeCatalogReqId = 0;
   var searchDebounceId = null;
   var detailLoaded = {};
+  var anilistDetailLoaded = {};
+  var seasonDetailsLoading = {};
   var picturesCache = {};
   var picturesLoading = {};
   var artworkCache = {};
@@ -146,8 +149,24 @@
   var healthCheckResults = [];
   var securityScanResults = [];
 
+  var curatedSeasonsMap =
+    typeof CURATED_SEASON_DETAILS !== "undefined" && CURATED_SEASON_DETAILS
+      ? CURATED_SEASON_DETAILS
+      : {};
+
   for (var i = 0; i < ANIME.length; i++) {
-    animeRegistry[ANIME[i].id] = ANIME[i];
+    var baseAnime = ANIME[i];
+    var curatedSeason = curatedSeasonsMap[baseAnime.id];
+    if (curatedSeason) {
+      baseAnime.season = curatedSeason.season || "";
+      baseAnime.aired = curatedSeason.aired || "";
+      baseAnime.duration = curatedSeason.duration || "";
+      baseAnime.source = curatedSeason.source || "";
+      if (Array.isArray(curatedSeason.seasons) && curatedSeason.seasons.length > 0) {
+        baseAnime.seasons = curatedSeason.seasons.slice();
+      }
+    }
+    animeRegistry[baseAnime.id] = baseAnime;
   }
 
   var els = {
@@ -1269,6 +1288,317 @@
       });
   }
 
+  /* Season & franchise relation helpers */
+  var SHORT_MONTHS = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+  ];
+
+  var RELATION_ORDER = {
+    "Prequel": 1,
+    "Parent story": 2,
+    "Main series": 3,
+    "Season 1": 3,
+    "Season 1 Part 1": 3,
+    "Part 1": 3,
+    "Season 1 Part 2": 4,
+    "Sequel": 5,
+    "Side story": 6,
+    "Spin-off": 7,
+    "Alternative": 8,
+    "Summary": 9,
+    "Full story": 10
+  };
+
+  function formatSeasonName(rawSeason) {
+    if (!rawSeason || typeof rawSeason !== "string") {
+      return "";
+    }
+    var key = rawSeason.trim().toLowerCase();
+    if (key === "winter") return "Winter";
+    if (key === "spring") return "Spring";
+    if (key === "summer") return "Summer";
+    if (key === "fall" || key === "autumn") return "Fall";
+    return "";
+  }
+
+  function formatSeasonYear(season, year) {
+    var cleanSeason = formatSeasonName(season);
+    var numericYear = typeof year === "number" ? year : parseInt(year, 10);
+    if (cleanSeason && !isNaN(numericYear) && numericYear > 1900) {
+      return cleanSeason + " " + numericYear;
+    }
+    return "";
+  }
+
+  function formatCardTimeLabel(item) {
+    if (!item) {
+      return "TBA";
+    }
+    var seasonYear = formatSeasonYear(item.season, item.year);
+    if (seasonYear) {
+      return seasonYear;
+    }
+    return item.year ? String(item.year) : "TBA";
+  }
+
+  function formatAniListFuzzyDate(d) {
+    if (!d || !d.year) {
+      return "";
+    }
+    if (d.month && d.month >= 1 && d.month <= 12) {
+      var monthName = SHORT_MONTHS[d.month - 1];
+      if (d.day) {
+        return monthName + " " + d.day + ", " + d.year;
+      }
+      return monthName + " " + d.year;
+    }
+    return String(d.year);
+  }
+
+  function formatAniListDateRange(start, end) {
+    var s = formatAniListFuzzyDate(start);
+    var e = formatAniListFuzzyDate(end);
+    if (s && e && s !== e) {
+      return s + " to " + e;
+    }
+    return s || e || "";
+  }
+
+  function formatAniListSource(src) {
+    if (!src || typeof src !== "string") {
+      return "";
+    }
+    var map = {
+      ORIGINAL: "Original",
+      MANGA: "Manga",
+      LIGHT_NOVEL: "Light novel",
+      VISUAL_NOVEL: "Visual novel",
+      VIDEO_GAME: "Video game",
+      NOVEL: "Novel",
+      WEB_NOVEL: "Web novel",
+      COMIC: "Comic",
+      GAME: "Game",
+      MUSIC: "Music",
+      OTHER: "Other"
+    };
+    return map[src.toUpperCase()] || "";
+  }
+
+  function formatAniListFormat(fmt) {
+    if (!fmt || typeof fmt !== "string") {
+      return "TV";
+    }
+    var map = {
+      TV: "TV",
+      TV_SHORT: "TV Short",
+      MOVIE: "Movie",
+      OVA: "OVA",
+      ONA: "ONA",
+      SPECIAL: "Special",
+      MUSIC: "Music"
+    };
+    return map[fmt.toUpperCase()] || fmt;
+  }
+
+  function formatAniListStatus(st) {
+    if (!st || typeof st !== "string") {
+      return "";
+    }
+    var map = {
+      RELEASING: "Ongoing",
+      FINISHED: "Finished",
+      NOT_YET_RELEASED: "Upcoming",
+      CANCELLED: "Cancelled",
+      HIATUS: "Hiatus"
+    };
+    return map[st.toUpperCase()] || "";
+  }
+
+  function formatDurationMinutes(minutes, format) {
+    if (typeof minutes !== "number" || minutes <= 0) {
+      return "";
+    }
+    if ((format === "MOVIE" || format === "Movie") && minutes >= 60) {
+      var hrs = Math.floor(minutes / 60);
+      var mins = minutes % 60;
+      return mins > 0 ? hrs + " hr " + mins + " min" : hrs + " hr";
+    }
+    return minutes + " min per ep";
+  }
+
+  function formatRelationLabel(rawRel) {
+    if (!rawRel || typeof rawRel !== "string") {
+      return "";
+    }
+    var norm = rawRel.trim().toUpperCase().replace(/[\s-]+/g, "_");
+    var map = {
+      PREQUEL: "Prequel",
+      SEQUEL: "Sequel",
+      PARENT: "Parent story",
+      PARENT_STORY: "Parent story",
+      SIDE_STORY: "Side story",
+      SPIN_OFF: "Spin-off",
+      ALTERNATIVE: "Alternative",
+      ALTERNATIVE_VERSION: "Alternative",
+      ALTERNATIVE_SETTING: "Alternative",
+      SUMMARY: "Summary",
+      COMPILATION: "Summary",
+      FULL_STORY: "Full story",
+      SEASON_1: "Season 1",
+      SEASON_1_PART_1: "Season 1 Part 1",
+      SEASON_1_PART_2: "Season 1 Part 2",
+      PART_1: "Part 1",
+      MAIN_SERIES: "Main series"
+    };
+    return map[norm] || "";
+  }
+
+  function extractJikanRelations(rawRelations) {
+    if (!Array.isArray(rawRelations)) {
+      return [];
+    }
+    var list = [];
+    for (var i = 0; i < rawRelations.length; i++) {
+      var group = rawRelations[i];
+      var relLabel = formatRelationLabel(group && group.relation);
+      if (!relLabel || !Array.isArray(group.entry)) {
+        continue;
+      }
+      for (var j = 0; j < group.entry.length; j++) {
+        var entry = group.entry[j];
+        if (!entry || entry.type !== "anime" || !entry.mal_id || !entry.name) {
+          continue;
+        }
+        list.push({
+          malId: entry.mal_id,
+          anilistId: null,
+          title: entry.name,
+          relation: relLabel,
+          format: "",
+          season: "",
+          year: null,
+          episodes: null,
+          status: "",
+          score: null,
+          imageUrl: ""
+        });
+      }
+    }
+    return list;
+  }
+
+  function extractAniListRelations(relationsObj) {
+    var edges = relationsObj && Array.isArray(relationsObj.edges) ? relationsObj.edges : [];
+    var list = [];
+    for (var i = 0; i < edges.length; i++) {
+      var edge = edges[i];
+      var relLabel = formatRelationLabel(edge && edge.relationType);
+      var node = edge && edge.node;
+      if (!relLabel || !node || node.type !== "ANIME" || node.isAdult) {
+        continue;
+      }
+      var title =
+        (node.title && (node.title.english || node.title.romaji)) || "";
+      if (!title) {
+        continue;
+      }
+      list.push({
+        malId: node.idMal || null,
+        anilistId: node.id || null,
+        title: title,
+        relation: relLabel,
+        format: node.format ? formatAniListFormat(node.format) : "",
+        season: formatSeasonName(node.season),
+        year: node.seasonYear || (node.startDate && node.startDate.year) || null,
+        episodes: node.episodes != null ? node.episodes : null,
+        status: formatAniListStatus(node.status),
+        score:
+          typeof node.averageScore === "number" && node.averageScore > 0
+            ? node.averageScore / 10
+            : null,
+        imageUrl:
+          (node.coverImage && safeHttpUrl(node.coverImage.large)) || ""
+      });
+    }
+    return list;
+  }
+
+  function mergeRelatedSeasons(existingList, incomingList) {
+    var combined = [];
+    var byKey = {};
+
+    function addRecord(rec, preferIncoming) {
+      if (!rec || !rec.title) {
+        return;
+      }
+      var key = rec.malId
+        ? "mal:" + rec.malId
+        : rec.anilistId
+          ? "al:" + rec.anilistId
+          : "t:" + rec.title.toLowerCase();
+      var current = byKey[key];
+      if (!current) {
+        var copy = {
+          malId: rec.malId || null,
+          anilistId: rec.anilistId || null,
+          title: rec.title,
+          relation: rec.relation || "",
+          format: rec.format || "",
+          season: formatSeasonName(rec.season),
+          year: rec.year || null,
+          episodes: rec.episodes != null ? rec.episodes : null,
+          status: rec.status || "",
+          score: typeof rec.score === "number" ? rec.score : null,
+          imageUrl: safeHttpUrl(rec.imageUrl)
+        };
+        byKey[key] = copy;
+        combined.push(copy);
+        return;
+      }
+      if (!current.malId && rec.malId) current.malId = rec.malId;
+      if (!current.anilistId && rec.anilistId) current.anilistId = rec.anilistId;
+      if (preferIncoming && rec.title && rec.title.length > 0 && current.title === rec.title) {
+        current.title = rec.title;
+      }
+      if (!current.relation && rec.relation) current.relation = rec.relation;
+      if (!current.format && rec.format) current.format = rec.format;
+      if (!current.season && rec.season) current.season = formatSeasonName(rec.season);
+      if (!current.year && rec.year) current.year = rec.year;
+      if (current.episodes == null && rec.episodes != null) current.episodes = rec.episodes;
+      if (!current.status && rec.status) current.status = rec.status;
+      if (current.score == null && typeof rec.score === "number") current.score = rec.score;
+      if (!current.imageUrl && rec.imageUrl) current.imageUrl = safeHttpUrl(rec.imageUrl);
+    }
+
+    if (Array.isArray(existingList)) {
+      for (var i = 0; i < existingList.length; i++) {
+        addRecord(existingList[i], false);
+      }
+    }
+    if (Array.isArray(incomingList)) {
+      for (var j = 0; j < incomingList.length; j++) {
+        addRecord(incomingList[j], true);
+      }
+    }
+
+    combined.sort(function (a, b) {
+      var yearA = typeof a.year === "number" ? a.year : 9999;
+      var yearB = typeof b.year === "number" ? b.year : 9999;
+      var orderA = RELATION_ORDER[a.relation] || 20;
+      var orderB = RELATION_ORDER[b.relation] || 20;
+      if (orderA !== orderB) {
+        return orderA - orderB;
+      }
+      if (yearA !== yearB) {
+        return yearA - yearB;
+      }
+      return a.title.localeCompare(b.title);
+    });
+
+    return combined.slice(0, 14);
+  }
+
   /* Live Jikan (MyAnimeList) API integration */
   function normalizeJikanAnime(raw) {
     var malId = raw.mal_id;
@@ -1361,20 +1691,50 @@
       });
     }
 
+    var seasonName = formatSeasonName(raw.season) || (existing ? existing.season || "" : "");
+    var airedString =
+      raw.aired && raw.aired.string && raw.aired.string !== "Not available"
+        ? String(raw.aired.string).trim()
+        : existing
+          ? existing.aired || ""
+          : "";
+    var durationString =
+      raw.duration && raw.duration !== "Unknown"
+        ? String(raw.duration).trim()
+        : existing
+          ? existing.duration || ""
+          : "";
+    var sourceString =
+      raw.source && raw.source !== "Unknown"
+        ? String(raw.source).trim()
+        : existing
+          ? existing.source || ""
+          : "";
+    var broadcastString =
+      raw.broadcast && raw.broadcast.string && raw.broadcast.string !== "Unknown"
+        ? String(raw.broadcast.string).trim()
+        : existing
+          ? existing.broadcast || ""
+          : "";
+
+    var jikanSeasons = extractJikanRelations(raw.relations);
+    var mergedSeasons = mergeRelatedSeasons(
+      existing && existing.seasons ? existing.seasons : [],
+      jikanSeasons
+    );
+
     var highlights = [];
     if (raw.rank) {
       highlights.push("Ranked #" + raw.rank + " on MyAnimeList");
     }
-    if (raw.season && year) {
-      highlights.push(
-        raw.season.charAt(0).toUpperCase() + raw.season.slice(1) + " " + year + " season"
-      );
+    if (seasonName && year) {
+      highlights.push(seasonName + " " + year + " season");
     }
-    if (raw.broadcast && raw.broadcast.string && raw.broadcast.string !== "Unknown") {
-      highlights.push("Broadcasts " + raw.broadcast.string);
+    if (broadcastString) {
+      highlights.push("Broadcasts " + broadcastString);
     }
-    if (raw.source && raw.source !== "Unknown") {
-      highlights.push("Adapted from " + raw.source);
+    if (sourceString) {
+      highlights.push("Adapted from " + sourceString);
     }
 
     var whyText = existing
@@ -1390,8 +1750,13 @@
     var normalized = {
       id: id,
       malId: malId,
+      anilistId: existing ? existing.anilistId || null : null,
       title: existing ? existing.title : title,
       year: year || (existing ? existing.year : "TBA"),
+      season: seasonName,
+      aired: airedString,
+      duration: durationString,
+      source: sourceString,
       type: raw.type || (existing ? existing.type : "TV"),
       episodes: raw.episodes != null ? raw.episodes : existing ? existing.episodes : null,
       status: statusText,
@@ -1407,11 +1772,10 @@
       streamingLinks: streamingLinks,
       trailerUrl: trailerUrl || (existing ? existing.trailerUrl || "" : ""),
       malUrl: malUrl || (existing ? existing.malUrl || "" : ""),
-      broadcast:
-        raw.broadcast && raw.broadcast.string && raw.broadcast.string !== "Unknown"
-          ? raw.broadcast.string
-          : "",
-      rank: raw.rank || null
+      broadcast: broadcastString,
+      nextAiring: existing ? existing.nextAiring || null : null,
+      seasons: mergedSeasons,
+      rank: raw.rank || (existing ? existing.rank || null : null)
     };
 
     applyCachedArtworkToItem(normalized);
@@ -1576,7 +1940,7 @@
       varDefs.join(", ") +
       ") { Page(page: $page, perPage: $perPage) { pageInfo { total hasNextPage lastPage } media(" +
       filters.join(", ") +
-      ", sort: $sort) { id idMal isAdult title { english romaji } coverImage { extraLarge large } bannerImage averageScore episodes format status seasonYear genres description(asHtml: false) siteUrl studios(isMain: true) { nodes { name } } externalLinks { site url type } trailer { id site } } } }";
+      ", sort: $sort) { id idMal isAdult title { english romaji } coverImage { extraLarge large } bannerImage averageScore episodes duration format status season seasonYear source startDate { year month day } endDate { year month day } nextAiringEpisode { episode airingAt } genres description(asHtml: false) siteUrl studios(isMain: true) { nodes { name } } externalLinks { site url type } trailer { id site } } } }";
 
     return resilientFetch(
       ANILIST_API,
@@ -1903,14 +2267,72 @@
     loadAllAnimeCatalog({ append: Boolean(appendNextPage), force: false });
   }
 
+  function fetchAniListMediaDetails(item) {
+    if (!item || (!item.malId && !item.anilistId)) {
+      return Promise.resolve(null);
+    }
+    var lookupKey = item.malId ? "mal:" + item.malId : "al:" + item.anilistId;
+    if (anilistDetailLoaded[lookupKey]) {
+      return Promise.resolve(animeRegistry[item.id] || item);
+    }
+    anilistDetailLoaded[lookupKey] = true;
+
+    var vars = item.malId ? { idMal: item.malId } : { id: item.anilistId };
+    var argDecl = item.malId ? "$idMal: Int" : "$id: Int";
+    var argPass = item.malId ? "idMal: $idMal" : "id: $id";
+
+    var gql =
+      "query (" +
+      argDecl +
+      ") { Media(" +
+      argPass +
+      ", type: ANIME) { id idMal isAdult title { english romaji } coverImage { extraLarge large } bannerImage averageScore episodes duration format status season seasonYear source startDate { year month day } endDate { year month day } nextAiringEpisode { episode airingAt } genres description(asHtml: false) siteUrl studios(isMain: true) { nodes { name } } externalLinks { site url type } trailer { id site } relations { edges { relationType node { id idMal type isAdult title { english romaji } format status season seasonYear startDate { year } episodes averageScore coverImage { large } } } } } }";
+
+    return resilientFetch(
+      ANILIST_API,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify({ query: gql, variables: vars })
+      },
+      "AniList season details"
+    )
+      .then(function (response) {
+        return response.json();
+      })
+      .then(function (payload) {
+        var media = payload && payload.data && payload.data.Media;
+        if (!media || media.isAdult) {
+          return null;
+        }
+        return normalizeAniListMedia(media);
+      })
+      .catch(function () {
+        anilistDetailLoaded[lookupKey] = false;
+        return null;
+      });
+  }
+
   function hydrateDialogDetails(item) {
-    if (!item || !item.malId) {
+    if (!item || (!item.malId && !item.anilistId)) {
       return;
     }
 
-    if (!detailLoaded[item.malId]) {
+    var tasks = [];
+    var needsSeasonFetch =
+      (item.malId && !detailLoaded[item.malId]) ||
+      !anilistDetailLoaded[item.malId ? "mal:" + item.malId : "al:" + item.anilistId];
+
+    if (needsSeasonFetch) {
+      seasonDetailsLoading[item.id] = true;
+    }
+
+    if (item.malId && !detailLoaded[item.malId]) {
       detailLoaded[item.malId] = true;
-      fetchJikanJson("/anime/" + encodeURIComponent(item.malId) + "/full")
+      var jikanTask = fetchJikanJson("/anime/" + encodeURIComponent(item.malId) + "/full")
         .then(function (payload) {
           if (!payload || !payload.data) {
             return;
@@ -1926,9 +2348,33 @@
         .catch(function () {
           detailLoaded[item.malId] = false;
         });
+      tasks.push(jikanTask);
     }
 
-    if (!picturesCache[item.malId] && !picturesLoading[item.malId]) {
+    var anilistTask = fetchAniListMediaDetails(item).then(function (updated) {
+      if (!updated) {
+        return;
+      }
+      if (state.activeDialogId === updated.id && isDialogOpen()) {
+        renderDialogBody(updated);
+      }
+      if (updated.id === getPickOfTheDay().id) {
+        renderHero();
+      }
+    });
+    tasks.push(anilistTask);
+
+    if (tasks.length > 0) {
+      Promise.all(tasks).then(function () {
+        seasonDetailsLoading[item.id] = false;
+        var latest = animeRegistry[item.id] || item;
+        if (state.activeDialogId === latest.id && isDialogOpen()) {
+          renderDialogBody(latest);
+        }
+      });
+    }
+
+    if (item.malId && !picturesCache[item.malId] && !picturesLoading[item.malId]) {
       picturesLoading[item.malId] = true;
       window.setTimeout(function () {
         fetchJikanJson("/anime/" + encodeURIComponent(item.malId) + "/pictures")
@@ -2014,7 +2460,7 @@
       esc(item.title) +
       "</h1>" +
       '<p class="hero-meta">' +
-      esc(item.year) +
+      esc(formatCardTimeLabel(item)) +
       " &middot; " +
       esc(item.studio) +
       " &middot; " +
@@ -2279,7 +2725,7 @@
       '<span class="card-body">' +
       '<span class="card-top-meta">' +
       "<span>" +
-      esc(item.year) +
+      esc(formatCardTimeLabel(item)) +
       " &middot; " +
       esc(formatEpisodes(item.episodes)) +
       "</span>" +
@@ -2765,14 +3211,56 @@
           ? existing.score
           : null;
 
+    var seasonName = formatSeasonName(media.season) || (existing ? existing.season || "" : "");
+    var resolvedYear =
+      media.seasonYear ||
+      (media.startDate && media.startDate.year) ||
+      (existing ? existing.year : "TBA");
+    var airedString =
+      formatAniListDateRange(media.startDate, media.endDate) ||
+      (existing ? existing.aired || "" : "");
+    var resolvedFormat = media.format
+      ? formatAniListFormat(media.format)
+      : existing
+        ? existing.type
+        : "TV";
+    var durationString =
+      formatDurationMinutes(media.duration, resolvedFormat) ||
+      (existing ? existing.duration || "" : "");
+    var sourceString =
+      formatAniListSource(media.source) ||
+      (existing ? existing.source || "" : "");
+    var resolvedStatus =
+      formatAniListStatus(media.status) ||
+      (existing ? existing.status : "Finished");
+    var nextAiring =
+      media.nextAiringEpisode && media.nextAiringEpisode.airingAt
+        ? {
+            episode: media.nextAiringEpisode.episode,
+            airingAt: media.nextAiringEpisode.airingAt
+          }
+        : existing
+          ? existing.nextAiring || null
+          : null;
+    var anilistSeasons = extractAniListRelations(media.relations);
+    var mergedSeasons = mergeRelatedSeasons(
+      existing && existing.seasons ? existing.seasons : [],
+      anilistSeasons
+    );
+
     var normalized = {
       id: id,
       malId: malId,
+      anilistId: media.id || (existing ? existing.anilistId || null : null),
       title: existing ? existing.title : title,
-      year: media.seasonYear || (existing ? existing.year : new Date().getFullYear()),
-      type: media.format || (existing ? existing.type : "TV"),
+      year: resolvedYear,
+      season: seasonName,
+      aired: airedString,
+      duration: durationString,
+      source: sourceString,
+      type: resolvedFormat,
       episodes: media.episodes != null ? media.episodes : existing ? existing.episodes : null,
-      status: media.status === "RELEASING" ? "Ongoing" : existing ? existing.status : "Ongoing",
+      status: resolvedStatus,
       score: score,
       studio: studio,
       genres:
@@ -2787,13 +3275,19 @@
       synopsis: existing ? existing.synopsis : cleanDesc,
       why: existing
         ? existing.why
-        : "Currently airing weekly. Open details for streaming links, synopsis, and artwork.",
+        : seasonName && resolvedYear && resolvedYear !== "TBA"
+          ? seasonName + " " + resolvedYear + " " + resolvedFormat + " release from " + studio + "."
+          : "Listed in the live AniList web catalog. Open details for synopsis, artwork, and streaming links.",
       services: services,
       streamingLinks: streamingLinks,
       trailerUrl: trailerUrl || (existing ? existing.trailerUrl || "" : ""),
       malUrl:
         (existing ? existing.malUrl || "" : "") ||
-        (malId ? "https://myanimelist.net/anime/" + malId : safeHttpUrl(media.siteUrl))
+        (malId ? "https://myanimelist.net/anime/" + malId : safeHttpUrl(media.siteUrl)),
+      broadcast: existing ? existing.broadcast || "" : "",
+      nextAiring: nextAiring,
+      seasons: mergedSeasons,
+      rank: existing ? existing.rank || null : null
     };
 
     animeRegistry[id] = normalized;
@@ -3208,7 +3702,7 @@
     var endSec = nowSec + 7 * 86400;
 
     var query =
-      "query ($start: Int, $end: Int) { Page(page: 1, perPage: 30) { airingSchedules(airingAt_greater: $start, airingAt_lesser: $end, sort: TIME) { id episode airingAt media { id idMal isAdult title { english romaji } coverImage { extraLarge large } bannerImage averageScore episodes format status seasonYear genres description(asHtml: false) siteUrl studios(isMain: true) { nodes { name } } externalLinks { site url type } trailer { id site } } } } }";
+      "query ($start: Int, $end: Int) { Page(page: 1, perPage: 30) { airingSchedules(airingAt_greater: $start, airingAt_lesser: $end, sort: TIME) { id episode airingAt media { id idMal isAdult title { english romaji } coverImage { extraLarge large } bannerImage averageScore episodes duration format status season seasonYear source startDate { year month day } endDate { year month day } genres description(asHtml: false) siteUrl studios(isMain: true) { nodes { name } } externalLinks { site url type } trailer { id site } } } } }";
 
     resilientFetch(
       ANILIST_API,
@@ -3576,6 +4070,25 @@
         "</section>";
     }
 
+    var backBarHtml = "";
+    if (state.dialogHistory.length > 0) {
+      var prevEntry = state.dialogHistory[state.dialogHistory.length - 1];
+      backBarHtml =
+        '<div class="dialog-back-bar">' +
+        '<button type="button" class="dialog-back-btn" data-dialog-back>' +
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="m15 18-6-6 6-6"></path>' +
+        "</svg>" +
+        "<span>Back to " +
+        esc(prevEntry.title) +
+        "</span>" +
+        "</button>" +
+        "</div>";
+    }
+
+    var seasonDetailsHtml = buildSeasonDetailsHtml(item);
+    var relatedSeasonsHtml = buildRelatedSeasonsHtml(item);
+
     els.dialogContent.innerHTML =
       bannerHtml +
       '<div class="dialog-header" style="background-color:' +
@@ -3585,7 +4098,7 @@
       posterHtml +
       '<div class="dialog-header-copy">' +
       '<p class="dialog-meta">' +
-      esc(item.year) +
+      esc(formatCardTimeLabel(item)) +
       " &middot; " +
       esc(item.type) +
       " &middot; " +
@@ -3604,6 +4117,7 @@
       "</button>" +
       "</div>" +
       '<div class="dialog-body">' +
+      backBarHtml +
       '<div class="facts-grid">' +
       '<div class="fact-cell">' +
       '<p class="fact-label">Score</p>' +
@@ -3634,6 +4148,8 @@
       "</button>" +
       extraActionsHtml +
       "</div>" +
+      seasonDetailsHtml +
+      relatedSeasonsHtml +
       trackerHtml +
       '<section class="dialog-section">' +
       '<h3 class="dialog-section-title">About</h3>' +
@@ -3663,13 +4179,291 @@
       "</div>";
   }
 
-  function openDialog(animeId, triggerEl) {
+  function formatRelativeCountdownText(msLeft) {
+    if (msLeft <= 0) {
+      return "Airing now";
+    }
+    var totalMin = Math.floor(msLeft / 60000);
+    var days = Math.floor(totalMin / 1440);
+    var hours = Math.floor((totalMin % 1440) / 60);
+    var mins = totalMin % 60;
+    if (days > 0) {
+      return "in " + days + "d " + hours + "h";
+    }
+    if (hours > 0) {
+      return "in " + hours + "h " + mins + "m";
+    }
+    return "in " + Math.max(1, mins) + "m";
+  }
+
+  function buildSeasonDetailsHtml(item) {
+    if (!item) {
+      return "";
+    }
+    var rows = [];
+    var seasonYear = formatSeasonYear(item.season, item.year);
+    if (seasonYear) {
+      rows.push({ label: "Season", value: seasonYear });
+    }
+    if (item.aired) {
+      rows.push({ label: "Aired", value: item.aired });
+    }
+    if (item.broadcast) {
+      rows.push({ label: "Broadcast", value: item.broadcast });
+    }
+    if (item.nextAiring && item.nextAiring.airingAt) {
+      var targetMs = item.nextAiring.airingAt * 1000;
+      if (targetMs > Date.now() - 3600000) {
+        var epPrefix = item.nextAiring.episode
+          ? "Episode " + item.nextAiring.episode + " "
+          : "";
+        rows.push({
+          label: "Next episode",
+          value: epPrefix + formatRelativeCountdownText(targetMs - Date.now())
+        });
+      }
+    }
+    if (item.duration) {
+      rows.push({ label: "Duration", value: item.duration });
+    }
+    if (item.source) {
+      rows.push({ label: "Source", value: item.source });
+    }
+
+    if (rows.length === 0) {
+      return "";
+    }
+
+    var dlHtml = "";
+    for (var i = 0; i < rows.length; i++) {
+      dlHtml +=
+        '<div class="season-detail-item">' +
+        '<dt class="season-detail-label">' +
+        esc(rows[i].label) +
+        "</dt>" +
+        '<dd class="season-detail-value">' +
+        esc(rows[i].value) +
+        "</dd>" +
+        "</div>";
+    }
+
+    return (
+      '<section class="dialog-section">' +
+      '<h3 class="dialog-section-title">Season details</h3>' +
+      '<dl class="season-details-grid">' +
+      dlHtml +
+      "</dl>" +
+      "</section>"
+    );
+  }
+
+  function isSameAnimeEntry(item, seasonEntry) {
+    if (!item || !seasonEntry) {
+      return false;
+    }
+    if (item.malId && seasonEntry.malId && item.malId === seasonEntry.malId) {
+      return true;
+    }
+    if (item.anilistId && seasonEntry.anilistId && item.anilistId === seasonEntry.anilistId) {
+      return true;
+    }
+    return false;
+  }
+
+  function buildRelatedSeasonsHtml(item) {
+    if (!item) {
+      return "";
+    }
+    var rawSeasons = Array.isArray(item.seasons) ? item.seasons : [];
+    var hasExternalRelated = false;
+    for (var i = 0; i < rawSeasons.length; i++) {
+      if (!isSameAnimeEntry(item, rawSeasons[i])) {
+        hasExternalRelated = true;
+        break;
+      }
+    }
+
+    if (!hasExternalRelated) {
+      if (seasonDetailsLoading[item.id]) {
+        return '<p class="season-loading-note">Checking for related seasons...</p>';
+      }
+      return "";
+    }
+
+    var listHtml = "";
+    for (var j = 0; j < rawSeasons.length; j++) {
+      var rel = rawSeasons[j];
+      var isCurrent = isSameAnimeEntry(item, rel);
+      var metaParts = [];
+      var relSeasonYear = formatSeasonYear(rel.season, rel.year);
+      if (relSeasonYear) {
+        metaParts.push(relSeasonYear);
+      } else if (rel.year) {
+        metaParts.push(String(rel.year));
+      }
+      if (rel.format) {
+        metaParts.push(rel.format);
+      }
+      if (rel.episodes != null) {
+        metaParts.push(formatEpisodes(rel.episodes));
+      }
+      if (typeof rel.score === "number" && rel.score > 0) {
+        metaParts.push("Score " + rel.score.toFixed(1));
+      }
+      if (rel.status && rel.status !== "Finished") {
+        metaParts.push(rel.status);
+      }
+
+      var thumbBg = pickSwatchForId(rel.malId || rel.anilistId || j + 1);
+      var thumbImg = rel.imageUrl
+        ? '<img class="season-thumb-img" src="' +
+          esc(safeHttpUrl(rel.imageUrl)) +
+          '" alt="" loading="lazy" referrerpolicy="no-referrer" />'
+        : "";
+      var thumbHtml =
+        '<span class="season-thumb" style="background-color:' +
+        esc(safeHexColor(thumbBg)) +
+        '">' +
+        thumbImg +
+        "</span>";
+
+      var relationHeader =
+        '<span class="season-relation-line">' +
+        '<span class="season-relation-label">' +
+        esc(rel.relation || "Related") +
+        "</span>" +
+        (isCurrent
+          ? '<span class="season-current-label">Viewing</span>'
+          : "") +
+        "</span>";
+
+      var innerHtml =
+        thumbHtml +
+        '<span class="season-row-copy">' +
+        relationHeader +
+        '<span class="season-row-title">' +
+        esc(rel.title) +
+        "</span>" +
+        (metaParts.length > 0
+          ? '<span class="season-row-meta">' + esc(metaParts.join(" · ")) + "</span>"
+          : "") +
+        "</span>";
+
+      if (isCurrent) {
+        listHtml +=
+          '<li><div class="season-row season-row-current" aria-current="true">' +
+          innerHtml +
+          "</div></li>";
+      } else {
+        listHtml +=
+          '<li><button type="button" class="season-row" data-open-season-idx="' +
+          j +
+          '">' +
+          innerHtml +
+          "</button></li>";
+      }
+    }
+
+    return (
+      '<section class="dialog-section">' +
+      '<div class="season-section-head">' +
+      '<h3 class="dialog-section-title">Seasons &amp; related entries</h3>' +
+      '<span class="season-count-note">' +
+      esc(rawSeasons.length) +
+      (rawSeasons.length === 1 ? " entry" : " entries") +
+      "</span>" +
+      "</div>" +
+      '<ul class="season-list">' +
+      listHtml +
+      "</ul>" +
+      "</section>"
+    );
+  }
+
+  function openRelatedSeason(seasonObj, triggerEl) {
+    if (!seasonObj) {
+      return;
+    }
+    var existing = null;
+    for (var key in animeRegistry) {
+      if (Object.prototype.hasOwnProperty.call(animeRegistry, key)) {
+        var candidate = animeRegistry[key];
+        if (
+          (seasonObj.malId && candidate.malId === seasonObj.malId) ||
+          (seasonObj.anilistId && candidate.anilistId === seasonObj.anilistId)
+        ) {
+          existing = candidate;
+          break;
+        }
+      }
+    }
+
+    var targetItem = existing;
+    if (!targetItem) {
+      var newId = seasonObj.malId
+        ? "mal-" + seasonObj.malId
+        : seasonObj.anilistId
+          ? "al-" + seasonObj.anilistId
+          : "rel-" + Date.now();
+      targetItem = {
+        id: newId,
+        malId: seasonObj.malId || null,
+        anilistId: seasonObj.anilistId || null,
+        title: seasonObj.title || "Untitled",
+        year: seasonObj.year || "TBA",
+        season: formatSeasonName(seasonObj.season),
+        aired: "",
+        duration: "",
+        source: "",
+        type: seasonObj.format || "TV",
+        episodes: seasonObj.episodes != null ? seasonObj.episodes : null,
+        status: seasonObj.status || "Finished",
+        score: typeof seasonObj.score === "number" ? seasonObj.score : null,
+        studio: "Loading studio...",
+        genres: ["Anime"],
+        swatch: pickSwatchForId(seasonObj.malId || seasonObj.anilistId || 1),
+        imageUrl: safeHttpUrl(seasonObj.imageUrl),
+        bannerImage: "",
+        synopsis: "Loading full season details from MyAnimeList and AniList...",
+        why: seasonObj.relation
+          ? seasonObj.relation + " entry in this franchise."
+          : "Related entry from the live anime catalog.",
+        services: ["Crunchyroll", "Netflix"],
+        streamingLinks: [],
+        trailerUrl: "",
+        malUrl: seasonObj.malId
+          ? "https://myanimelist.net/anime/" + seasonObj.malId
+          : "",
+        broadcast: "",
+        nextAiring: null,
+        seasons: [],
+        rank: null
+      };
+      animeRegistry[newId] = targetItem;
+    }
+
+    var currentItem = state.activeDialogId ? animeRegistry[state.activeDialogId] : null;
+    if (currentItem && currentItem.id !== targetItem.id) {
+      state.dialogHistory.push({ id: currentItem.id, title: currentItem.title });
+      if (state.dialogHistory.length > 12) {
+        state.dialogHistory.shift();
+      }
+    }
+
+    openDialog(targetItem.id, triggerEl, { preserveHistory: true });
+  }
+
+  function openDialog(animeId, triggerEl, options) {
     var item = animeRegistry[animeId];
     if (!item) {
       return;
     }
 
-    state.lastTrigger = triggerEl || document.activeElement;
+    var opts = options || {};
+    if (!opts.preserveHistory) {
+      state.dialogHistory = [];
+      state.lastTrigger = triggerEl || document.activeElement;
+    }
     state.activeDialogId = item.id;
     state.activePosterUrl = item.imageUrl || "";
 
@@ -3686,6 +4480,14 @@
       document.body.style.overflow = "hidden";
     }
 
+    if (els.dialog && typeof els.dialog.scrollTop === "number") {
+      els.dialog.scrollTop = 0;
+    }
+    var panel = els.dialogContent.parentElement;
+    if (panel && typeof panel.scrollTop === "number") {
+      panel.scrollTop = 0;
+    }
+
     var closeBtn = els.dialogContent.querySelector("[data-close-dialog]");
     if (closeBtn) {
       closeBtn.focus();
@@ -3697,6 +4499,7 @@
   function closeDialog() {
     state.activeDialogId = null;
     state.activePosterUrl = "";
+    state.dialogHistory = [];
 
     if (supportsNativeDialog) {
       if (els.dialog.open) {
@@ -4067,6 +4870,27 @@
         state.watchlistStatus = nextStatus;
         syncWatchlistStatusChips();
         renderWatchlistGrid();
+      }
+      return;
+    }
+
+    var dialogBackBtn = event.target.closest("[data-dialog-back]");
+    if (dialogBackBtn) {
+      if (state.dialogHistory.length > 0) {
+        var prev = state.dialogHistory.pop();
+        if (prev && prev.id) {
+          openDialog(prev.id, dialogBackBtn, { preserveHistory: true });
+        }
+      }
+      return;
+    }
+
+    var openSeasonBtn = event.target.closest("[data-open-season-idx]");
+    if (openSeasonBtn) {
+      var idx = parseInt(openSeasonBtn.getAttribute("data-open-season-idx"), 10);
+      var activeItem = state.activeDialogId ? animeRegistry[state.activeDialogId] : null;
+      if (activeItem && Array.isArray(activeItem.seasons) && activeItem.seasons[idx]) {
+        openRelatedSeason(activeItem.seasons[idx], openSeasonBtn);
       }
       return;
     }
@@ -4736,6 +5560,8 @@
   function refreshAllLiveData() {
     airingSchedule = null;
     webCatalogCache = {};
+    detailLoaded = {};
+    anilistDetailLoaded = {};
     delete collectionCache.airing;
     delete collectionCache.top;
     delete collectionCache.upcoming;
@@ -5089,6 +5915,7 @@
   els.dialog.addEventListener("close", function () {
     state.activeDialogId = null;
     state.activePosterUrl = "";
+    state.dialogHistory = [];
     if (state.lastTrigger && typeof state.lastTrigger.focus === "function") {
       state.lastTrigger.focus();
       state.lastTrigger = null;

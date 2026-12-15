@@ -736,6 +736,337 @@ const ANIME = [
   }
 ];
 
+const CURATED_SEASON_DETAILS = {
+  "frieren-beyond-journeys-end": {
+    season: "Fall",
+    aired: "Sep 29, 2023 to Mar 22, 2024",
+    duration: "24 min per ep",
+    source: "Manga",
+    seasons: [
+      { malId: 52991, title: "Frieren: Beyond Journey's End", relation: "Season 1", format: "TV", season: "Fall", year: 2023, episodes: 28, status: "Finished" },
+      { malId: 59978, title: "Frieren: Beyond Journey's End Season 2", relation: "Sequel", format: "TV", season: "Winter", year: 2026, episodes: null, status: "Upcoming" }
+    ]
+  },
+  "fullmetal-alchemist-brotherhood": {
+    season: "Spring",
+    aired: "Apr 5, 2009 to Jul 4, 2010",
+    duration: "24 min per ep",
+    source: "Manga"
+  },
+  "steins-gate": {
+    season: "Spring",
+    aired: "Apr 6, 2011 to Sep 14, 2011",
+    duration: "24 min per ep",
+    source: "Visual novel",
+    seasons: [
+      { malId: 9253, title: "Steins;Gate", relation: "Main series", format: "TV", season: "Spring", year: 2011, episodes: 24, status: "Finished" },
+      { malId: 11577, title: "Steins;Gate: The Movie - Load Region of Deja Vu", relation: "Sequel", format: "Movie", season: "", year: 2013, episodes: 1, status: "Finished" },
+      { malId: 30484, title: "Steins;Gate 0", relation: "Alternative", format: "TV", season: "Spring", year: 2018, episodes: 23, status: "Finished" }
+    ]
+  },
+  "hunter-x-hunter-2011": {
+    season: "Fall",
+    aired: "Oct 2, 2011 to Sep 24, 2014",
+    duration: "23 min per ep",
+    source: "Manga"
+  },
+  "the-apothecary-diaries": {
+    season: "Fall",
+    aired: "Oct 22, 2023 to Mar 24, 2024",
+    duration: "23 min per ep",
+    source: "Light novel",
+    seasons: [
+      { malId: 54492, title: "The Apothecary Diaries", relation: "Season 1", format: "TV", season: "Fall", year: 2023, episodes: 24, status: "Finished" },
+      { malId: 58514, title: "The Apothecary Diaries Season 2", relation: "Sequel", format: "TV", season: "Winter", year: 2025, episodes: 24, status: "Finished" }
+    ]
+  },
+  "monster": {
+    season: "Spring",
+    aired: "Apr 7, 2004 to Sep 28, 2005",
+    duration: "24 min per ep",
+    source: "Manga"
+  },
+  "march-comes-in-like-a-lion": {
+    season: "Fall",
+    aired: "Oct 8, 2016 to Mar 18, 2017",
+    duration: "25 min per ep",
+    source: "Manga",
+    seasons: [
+      { malId: 31646, title: "March Comes in Like a Lion", relation: "Season 1", format: "TV", season: "Fall", year: 2016, episodes: 22, status: "Finished" },
+      { malId: 35180, title: "March Comes in Like a Lion 2nd Season", relation: "Sequel", format: "TV", season: "Fall", year: 2017, episodes: 22, status: "Finished" }
+    ]
+  },
+  "vinland-saga": {
+    season: "Summer",
+    aired: "Jul 8, 2019 to Dec 30, 2019",
+    duration: "24 min per ep",
+    source: "Manga",
+    seasons: [
+      { malId: 37521, title: "Vinland Saga", relation: "Season 1", format: "TV", season: "Summer", year: 2019, episodes: 24, status: "Finished" },
+      { malId: 49387, title: "Vinland Saga Season 2", relation: "Sequel", format: "TV", season: "Winter", year: 2023, episodes: 24, status: "Finished" }
+    ]
+  },
+  "bocchi-the-rock": {
+    season: "Fall",
+    aired: "Oct 9, 2022 to Dec 25, 2022",
+    duration: "23 min per ep",
+    source: "4-koma manga"
+  },
+  "cowboy-bebop": {
+    season: "Spring",
+    aired: "Apr 3, 1998 to Apr 24, 1999",
+    duration: "24 min per ep",
+    source: "Original",
+    seasons: [
+      { malId: 1, title: "Cowboy Bebop", relation: "Main series", format: "TV", season: "Spring", year: 1998, episodes: 26, status: "Finished" },
+      { malId: 5, title: "Cowboy Bebop: The Movie", relation: "Side story", format: "Movie", season: "", year: 2001, episodes: 1, status: "Finished" }
+    ]
+  },
+  "attack-on-titan": {
+    season: "Spring",
+    aired: "Apr 7, 2013 to Sep 29, 2013",
+    duration: "24 min per ep",
+    source: "Manga",
+    seasons: [
+      { malId: 16498, title: "Attack on Titan", relation: "Season 1", format: "TV", season: "Spring", year: 2013, episodes: 25, status: "Finished" },
+      { malId: 25777, title: "Attack on Titan Season 2", relation: "Sequel", format: "TV", season: "Spring", year: 2017, episodes: 12, status: "Finished" },
+      { malId: 35760, title: "Attack on Titan Season 3", relation: "Sequel", format: "TV", season: "Summer", year: 2018, episodes: 12, status: "Finished" },
+      { malId: 38524, title: "Attack on Titan Season 3 Part 2", relation: "Sequel", format: "TV", season: "Spring", year: 2019, episodes: 10, status: "Finished" },
+      { malId: 40028, title: "Attack on Titan: The Final Season", relation: "Sequel", format: "TV", season: "Winter", year: 2021, episodes: 16, status: "Finished" },
+      { malId: 48583, title: "Attack on Titan: The Final Season Part 2", relation: "Sequel", format: "TV", season: "Winter", year: 2022, episodes: 12, status: "Finished" },
+      { malId: 51535, title: "Attack on Titan: The Final Chapters", relation: "Sequel", format: "Special", season: "Spring", year: 2023, episodes: 2, status: "Finished" }
+    ]
+  },
+  "mob-psycho-100": {
+    season: "Summer",
+    aired: "Jul 11, 2016 to Sep 27, 2016",
+    duration: "24 min per ep",
+    source: "Web manga",
+    seasons: [
+      { malId: 32182, title: "Mob Psycho 100", relation: "Season 1", format: "TV", season: "Summer", year: 2016, episodes: 12, status: "Finished" },
+      { malId: 37510, title: "Mob Psycho 100 II", relation: "Sequel", format: "TV", season: "Winter", year: 2019, episodes: 13, status: "Finished" },
+      { malId: 50172, title: "Mob Psycho 100 III", relation: "Sequel", format: "TV", season: "Fall", year: 2022, episodes: 12, status: "Finished" }
+    ]
+  },
+  "spirited-away": {
+    aired: "Jul 20, 2001",
+    duration: "2 hr 4 min",
+    source: "Original"
+  },
+  "your-name": {
+    aired: "Aug 26, 2016",
+    duration: "1 hr 46 min",
+    source: "Original"
+  },
+  "solo-leveling": {
+    season: "Winter",
+    aired: "Jan 7, 2024 to Mar 31, 2024",
+    duration: "23 min per ep",
+    source: "Web manga",
+    seasons: [
+      { malId: 52299, title: "Solo Leveling", relation: "Season 1", format: "TV", season: "Winter", year: 2024, episodes: 12, status: "Finished" },
+      { malId: 58567, title: "Solo Leveling Season 2: Arise from the Shadow", relation: "Sequel", format: "TV", season: "Winter", year: 2025, episodes: 13, status: "Finished" }
+    ]
+  },
+  "odd-taxi": {
+    season: "Spring",
+    aired: "Apr 6, 2021 to Jun 29, 2021",
+    duration: "23 min per ep",
+    source: "Original",
+    seasons: [
+      { malId: 46102, title: "Odd Taxi", relation: "Main series", format: "TV", season: "Spring", year: 2021, episodes: 13, status: "Finished" },
+      { malId: 50681, title: "Odd Taxi: In the Woods", relation: "Summary", format: "Movie", season: "", year: 2022, episodes: 1, status: "Finished" }
+    ]
+  },
+  "code-geass": {
+    season: "Fall",
+    aired: "Oct 6, 2006 to Jul 29, 2007",
+    duration: "24 min per ep",
+    source: "Original",
+    seasons: [
+      { malId: 1575, title: "Code Geass: Lelouch of the Rebellion", relation: "Season 1", format: "TV", season: "Fall", year: 2006, episodes: 25, status: "Finished" },
+      { malId: 2904, title: "Code Geass: Lelouch of the Rebellion R2", relation: "Sequel", format: "TV", season: "Spring", year: 2008, episodes: 25, status: "Finished" }
+    ]
+  },
+  "violet-evergarden": {
+    season: "Winter",
+    aired: "Jan 11, 2018 to Apr 5, 2018",
+    duration: "24 min per ep",
+    source: "Light novel",
+    seasons: [
+      { malId: 33352, title: "Violet Evergarden", relation: "Main series", format: "TV", season: "Winter", year: 2018, episodes: 13, status: "Finished" },
+      { malId: 39741, title: "Violet Evergarden: Eternity and the Auto Memory Doll", relation: "Side story", format: "Movie", season: "", year: 2019, episodes: 1, status: "Finished" },
+      { malId: 37987, title: "Violet Evergarden: The Movie", relation: "Sequel", format: "Movie", season: "", year: 2020, episodes: 1, status: "Finished" }
+    ]
+  },
+  "mushishi": {
+    season: "Fall",
+    aired: "Oct 23, 2005 to Jun 19, 2006",
+    duration: "25 min per ep",
+    source: "Manga",
+    seasons: [
+      { malId: 457, title: "Mushishi", relation: "Season 1", format: "TV", season: "Fall", year: 2005, episodes: 26, status: "Finished" },
+      { malId: 21939, title: "Mushishi Zoku Shou", relation: "Sequel", format: "TV", season: "Spring", year: 2014, episodes: 10, status: "Finished" },
+      { malId: 24701, title: "Mushishi Zoku Shou 2nd Season", relation: "Sequel", format: "TV", season: "Fall", year: 2014, episodes: 10, status: "Finished" }
+    ]
+  },
+  "fruits-basket-2019": {
+    season: "Spring",
+    aired: "Apr 6, 2019 to Sep 21, 2019",
+    duration: "23 min per ep",
+    source: "Manga",
+    seasons: [
+      { malId: 38680, title: "Fruits Basket (2019)", relation: "Season 1", format: "TV", season: "Spring", year: 2019, episodes: 25, status: "Finished" },
+      { malId: 40417, title: "Fruits Basket 2nd Season", relation: "Sequel", format: "TV", season: "Spring", year: 2020, episodes: 25, status: "Finished" },
+      { malId: 42938, title: "Fruits Basket: The Final", relation: "Sequel", format: "TV", season: "Spring", year: 2021, episodes: 13, status: "Finished" }
+    ]
+  },
+  "dandadan": {
+    season: "Fall",
+    aired: "Oct 4, 2024 to Dec 20, 2024",
+    duration: "24 min per ep",
+    source: "Manga",
+    seasons: [
+      { malId: 57334, title: "Dandadan", relation: "Season 1", format: "TV", season: "Fall", year: 2024, episodes: 12, status: "Finished" },
+      { malId: 60543, title: "Dandadan Season 2", relation: "Sequel", format: "TV", season: "Summer", year: 2025, episodes: 12, status: "Finished" }
+    ]
+  },
+  "delicious-in-dungeon": {
+    season: "Winter",
+    aired: "Jan 4, 2024 to Jun 13, 2024",
+    duration: "25 min per ep",
+    source: "Manga",
+    seasons: [
+      { malId: 52701, title: "Delicious in Dungeon", relation: "Season 1", format: "TV", season: "Winter", year: 2024, episodes: 24, status: "Finished" },
+      { malId: 59062, title: "Delicious in Dungeon Season 2", relation: "Sequel", format: "TV", season: "", year: null, episodes: null, status: "Upcoming" }
+    ]
+  },
+  "ping-pong-the-animation": {
+    season: "Spring",
+    aired: "Apr 11, 2014 to Jun 20, 2014",
+    duration: "23 min per ep",
+    source: "Manga"
+  },
+  "haikyuu": {
+    season: "Spring",
+    aired: "Apr 6, 2014 to Sep 21, 2014",
+    duration: "24 min per ep",
+    source: "Manga",
+    seasons: [
+      { malId: 20583, title: "Haikyu!!", relation: "Season 1", format: "TV", season: "Spring", year: 2014, episodes: 25, status: "Finished" },
+      { malId: 28891, title: "Haikyu!! Second Season", relation: "Sequel", format: "TV", season: "Fall", year: 2015, episodes: 25, status: "Finished" },
+      { malId: 32935, title: "Haikyu!! Karasuno vs. Shiratorizawa", relation: "Sequel", format: "TV", season: "Fall", year: 2016, episodes: 10, status: "Finished" },
+      { malId: 38883, title: "Haikyu!! To the Top", relation: "Sequel", format: "TV", season: "Winter", year: 2020, episodes: 13, status: "Finished" },
+      { malId: 40776, title: "Haikyu!! To the Top Part 2", relation: "Sequel", format: "TV", season: "Fall", year: 2020, episodes: 12, status: "Finished" }
+    ]
+  },
+  "kaguya-sama-love-is-war": {
+    season: "Winter",
+    aired: "Jan 12, 2019 to Mar 30, 2019",
+    duration: "25 min per ep",
+    source: "Manga",
+    seasons: [
+      { malId: 37999, title: "Kaguya-sama: Love Is War", relation: "Season 1", format: "TV", season: "Winter", year: 2019, episodes: 12, status: "Finished" },
+      { malId: 40591, title: "Kaguya-sama: Love Is War?", relation: "Sequel", format: "TV", season: "Spring", year: 2020, episodes: 12, status: "Finished" },
+      { malId: 43608, title: "Kaguya-sama: Love Is War -Ultra Romantic-", relation: "Sequel", format: "TV", season: "Spring", year: 2022, episodes: 13, status: "Finished" },
+      { malId: 52198, title: "Kaguya-sama: The First Kiss That Never Ends", relation: "Sequel", format: "Movie", season: "", year: 2022, episodes: 1, status: "Finished" }
+    ]
+  },
+  "cyberpunk-edgerunners": {
+    aired: "Sep 13, 2022",
+    duration: "25 min per ep",
+    source: "Game"
+  },
+  "death-note": {
+    season: "Fall",
+    aired: "Oct 4, 2006 to Jun 27, 2007",
+    duration: "23 min per ep",
+    source: "Manga"
+  },
+  "jujutsu-kaisen": {
+    season: "Fall",
+    aired: "Oct 3, 2020 to Mar 27, 2021",
+    duration: "23 min per ep",
+    source: "Manga",
+    seasons: [
+      { malId: 40748, title: "Jujutsu Kaisen", relation: "Season 1", format: "TV", season: "Fall", year: 2020, episodes: 24, status: "Finished" },
+      { malId: 48561, title: "Jujutsu Kaisen 0", relation: "Prequel", format: "Movie", season: "", year: 2021, episodes: 1, status: "Finished" },
+      { malId: 51009, title: "Jujutsu Kaisen Season 2", relation: "Sequel", format: "TV", season: "Summer", year: 2023, episodes: 23, status: "Finished" },
+      { malId: 57658, title: "Jujutsu Kaisen: The Culling Game", relation: "Sequel", format: "TV", season: "", year: 2026, episodes: null, status: "Upcoming" }
+    ]
+  },
+  "made-in-abyss": {
+    season: "Summer",
+    aired: "Jul 7, 2017 to Sep 29, 2017",
+    duration: "25 min per ep",
+    source: "Web manga",
+    seasons: [
+      { malId: 34599, title: "Made in Abyss", relation: "Season 1", format: "TV", season: "Summer", year: 2017, episodes: 13, status: "Finished" },
+      { malId: 36862, title: "Made in Abyss: Dawn of the Deep Soul", relation: "Sequel", format: "Movie", season: "", year: 2020, episodes: 1, status: "Finished" },
+      { malId: 41084, title: "Made in Abyss: The Golden City of the Scorching Sun", relation: "Sequel", format: "TV", season: "Summer", year: 2022, episodes: 12, status: "Finished" }
+    ]
+  },
+  "pluto": {
+    aired: "Oct 26, 2023",
+    duration: "60 min per ep",
+    source: "Manga"
+  },
+  "a-place-further-than-the-universe": {
+    season: "Winter",
+    aired: "Jan 2, 2018 to Mar 27, 2018",
+    duration: "23 min per ep",
+    source: "Original"
+  },
+  "spy-x-family": {
+    season: "Spring",
+    aired: "Apr 9, 2022 to Jun 25, 2022",
+    duration: "24 min per ep",
+    source: "Manga",
+    seasons: [
+      { malId: 50265, title: "Spy x Family", relation: "Season 1 Part 1", format: "TV", season: "Spring", year: 2022, episodes: 12, status: "Finished" },
+      { malId: 50602, title: "Spy x Family Part 2", relation: "Season 1 Part 2", format: "TV", season: "Fall", year: 2022, episodes: 13, status: "Finished" },
+      { malId: 53887, title: "Spy x Family Season 2", relation: "Sequel", format: "TV", season: "Fall", year: 2023, episodes: 12, status: "Finished" },
+      { malId: 53888, title: "Spy x Family Code: White", relation: "Side story", format: "Movie", season: "", year: 2023, episodes: 1, status: "Finished" }
+    ]
+  },
+  "chainsaw-man": {
+    season: "Fall",
+    aired: "Oct 12, 2022 to Dec 28, 2022",
+    duration: "24 min per ep",
+    source: "Manga",
+    seasons: [
+      { malId: 44511, title: "Chainsaw Man", relation: "Season 1", format: "TV", season: "Fall", year: 2022, episodes: 12, status: "Finished" },
+      { malId: 57555, title: "Chainsaw Man - The Movie: Reze Arc", relation: "Sequel", format: "Movie", season: "", year: 2025, episodes: 1, status: "Finished" }
+    ]
+  },
+  "summer-time-rendering": {
+    season: "Spring",
+    aired: "Apr 15, 2022 to Sep 30, 2022",
+    duration: "24 min per ep",
+    source: "Manga"
+  },
+  "neon-genesis-evangelion": {
+    season: "Fall",
+    aired: "Oct 4, 1995 to Mar 27, 1996",
+    duration: "24 min per ep",
+    source: "Original",
+    seasons: [
+      { malId: 30, title: "Neon Genesis Evangelion", relation: "Main series", format: "TV", season: "Fall", year: 1995, episodes: 26, status: "Finished" },
+      { malId: 32, title: "The End of Evangelion", relation: "Sequel", format: "Movie", season: "", year: 1997, episodes: 1, status: "Finished" }
+    ]
+  },
+  "sakamoto-days": {
+    season: "Winter",
+    aired: "Jan 11, 2025 to Mar 22, 2025",
+    duration: "24 min per ep",
+    source: "Manga",
+    seasons: [
+      { malId: 58939, title: "Sakamoto Days", relation: "Part 1", format: "TV", season: "Winter", year: 2025, episodes: 11, status: "Finished" },
+      { malId: 61322, title: "Sakamoto Days Part 2", relation: "Sequel", format: "TV", season: "Summer", year: 2025, episodes: 11, status: "Finished" }
+    ]
+  }
+};
+
 const FEED = [
   {
     date: "2026-12-15",
