@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AniPick</title>
+    <meta
+      name="description"
+      content="An editorial anime discovery website powered by curated picks and live web data from MyAnimeList, featuring seasonal airing charts, live search, daily feed, and a personal watchlist."
+    />
+    <meta property="og:title" content="AniPick" />
+    <meta
+      property="og:description"
+      content="An editorial anime discovery website powered by curated picks and live web data from MyAnimeList, featuring seasonal airing charts, live search, daily feed, and a personal watchlist."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("anipick-theme");
+          if (saved === "dark" || saved === "light") {
+            document.documentElement.setAttribute("data-theme", saved);
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="wordmark" href="#discover" id="wordmark-link">AniPick</a>
+
+        <nav class="site-nav" aria-label="Primary">
+          <a
+            class="nav-tab"
+            href="#discover"
+            id="tab-discover"
+            data-tab="discover"
+            aria-current="page"
+          >
+            Discover
+          </a>
+          <a
+            class="nav-tab"
+            href="#feed"
+            id="tab-feed"
+            data-tab="feed"
+          >
+            Daily feed
+          </a>
+          <a
+            class="nav-tab"
+            href="#watchlist"
+            id="tab-watchlist"
+            data-tab="watchlist"
+          >
+            Watchlist <span id="watchlist-count" class="tab-count" hidden></span>
+          </a>
+        </nav>
+
+        <button
+          type="button"
+          class="theme-toggle"
+          id="theme-toggle"
+          aria-label="Switch to dark theme"
+        >
+          <svg
+            class="theme-icon icon-sun"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2"></path>
+            <path d="M12 20v2"></path>
+            <path d="m4.93 4.93 1.41 1.41"></path>
+            <path d="m17.66 17.66 1.41 1.41"></path>
+            <path d="M2 12h2"></path>
+            <path d="M20 12h2"></path>
+            <path d="m6.34 17.66-1.41 1.41"></path>
+            <path d="m19.07 4.93-1.41 1.41"></path>
+          </svg>
+          <svg
+            class="theme-icon icon-moon"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="main" class="site-main" tabindex="-1">
+      <div class="container">
+        <section id="view-discover" class="view-section" aria-label="Discover anime">
+          <section class="hero-section" aria-labelledby="pick-heading">
+            <div id="hero-slot"></div>
+          </section>
+
+          <section class="catalog-section" aria-labelledby="catalog-heading">
+            <div class="section-header">
+              <div>
+                <h2 id="catalog-heading" class="section-heading">Explore anime</h2>
+                <p id="source-caption" class="source-caption">
+                  Curated editorial catalog and live MyAnimeList web charts
+                </p>
+              </div>
+              <p id="result-count" class="result-count" aria-live="polite"></p>
+            </div>
+
+            <div class="collection-bar" role="group" aria-label="Catalog collection">
+              <button
+                type="button"
+                class="collection-btn"
+                data-collection="curated"
+                aria-pressed="true"
+              >
+                Curated
+              </button>
+              <button
+                type="button"
+                class="collection-btn"
+                data-collection="airing"
+                aria-pressed="false"
+              >
+                Airing now
+              </button>
+              <button
+                type="button"
+                class="collection-btn"
+                data-collection="top"
+                aria-pressed="false"
+              >
+                Top rated
+              </button>
+              <button
+                type="button"
+                class="collection-btn"
+                data-collection="upcoming"
+                aria-pressed="false"
+              >
+                Upcoming
+              </button>
+            </div>
+
+            <div class="controls-bar">
+              <form id="search-form" class="search-form" role="search">
+                <label class="search-label" for="search-input">Search anime</label>
+                <div class="search-row">
+                  <div class="search-input-wrap">
+                    <svg
+                      class="search-icon"
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="11" cy="11" r="8"></circle>
+                      <path d="m21 21-4.3-4.3"></path>
+                    </svg>
+                    <input
+                      id="search-input"
+                      class="search-input"
+                      type="search"
+                      placeholder="Filter current list or press Search web for any anime"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <button type="submit" class="btn-secondary search-submit" id="web-search-btn">
+                    Search web
+                  </button>
+                </div>
+              </form>
+
+              <div
+                id="genre-chips"
+                class="genre-chips"
+                role="group"
+                aria-label="Filter by genre"
+              ></div>
+            </div>
+
+            <div id="status-banner" class="status-banner" hidden></div>
+
+            <div id="anime-grid" class="anime-grid" aria-busy="false"></div>
+
+            <div id="empty-state" class="empty-state" hidden>
+              <p class="empty-title" id="empty-title">No matching titles</p>
+              <p class="empty-copy" id="empty-copy">
+                Try a different search term, switch genres, or search the full web database.
+              </p>
+              <div class="empty-actions">
+                <button type="button" class="btn-primary" id="empty-web-search" hidden>
+                  Search web database
+                </button>
+                <button type="button" class="btn-secondary" id="reset-filters">
+                  Clear filters
+                </button>
+              </div>
+            </div>
+          </section>
+        </section>
+
+        <section id="view-feed" class="view-section" aria-labelledby="feed-heading" hidden>
+          <div class="feed-header">
+            <div class="feed-header-row">
+              <div>
+                <h1 id="feed-heading" class="page-heading">Daily feed</h1>
+                <p class="feed-intro">
+                  Live episode air times in your local timezone, real-time countdowns, and editorial notes.
+                </p>
+              </div>
+              <p id="timezone-label" class="timezone-label"></p>
+            </div>
+          </div>
+
+          <section class="feed-group" aria-labelledby="next-airing-heading">
+            <div id="next-airing-slot"></div>
+          </section>
+
+          <section class="feed-group" aria-labelledby="schedule-heading">
+            <div class="feed-group-header">
+              <div>
+                <h2 id="schedule-heading" class="feed-subheading">Airing schedule</h2>
+                <p id="schedule-caption" class="schedule-caption">
+                  Upcoming episodes with local broadcast times and live countdowns
+                </p>
+              </div>
+              <button type="button" class="btn-secondary btn-compact" id="refresh-season-btn">
+                Refresh schedule
+              </button>
+            </div>
+
+            <div
+              id="schedule-day-filters"
+              class="genre-chips schedule-day-filters"
+              role="group"
+              aria-label="Filter schedule by day"
+            ></div>
+
+            <ol id="live-feed-list" class="feed-list"></ol>
+          </section>
+
+          <section class="feed-group" aria-labelledby="feed-editorial-heading">
+            <h2 id="feed-editorial-heading" class="feed-subheading">Editorial notes</h2>
+            <ol id="feed-list" class="feed-list"></ol>
+          </section>
+        </section>
+
+        <section id="view-watchlist" class="view-section" aria-labelledby="watchlist-heading" hidden>
+          <div class="feed-header">
+            <h1 id="watchlist-heading" class="page-heading">Watchlist</h1>
+            <p class="feed-intro">
+              Titles you save from curated picks or live web searches stay stored in this browser.
+            </p>
+          </div>
+          <div id="watchlist-grid" class="anime-grid"></div>
+          <div id="watchlist-empty" class="empty-state" hidden>
+            <p class="empty-title">Your watchlist is empty</p>
+            <p class="empty-copy">
+              Open any title and choose Save to watchlist to build your personal queue.
+            </p>
+            <button type="button" class="btn-primary" id="watchlist-browse-btn">
+              Browse anime
+            </button>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <p class="footer-note">
+          AniPick editorial guide. Live catalog data sourced from MyAnimeList via the public Jikan API.
+        </p>
+      </div>
+    </footer>
+
+    <dialog id="detail-dialog" class="detail-dialog" aria-labelledby="dialog-title">
+      <div id="dialog-content" class="dialog-panel"></div>
+    </dialog>
+    <div id="dialog-backdrop" class="dialog-backdrop" hidden></div>
+
+    <script src="data.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
