@@ -21,10 +21,18 @@
     "#364A2B"
   ];
 
+  var WATCH_STATUS_LABELS = {
+    all: "All saved",
+    watching: "Watching",
+    plan: "Plan to watch",
+    completed: "Completed",
+    dropped: "Dropped"
+  };
+
   var COLLECTION_META = {
     curated: {
-      heading: "Curated catalog",
-      caption: "Editorial selections with live posters, essays, scores, and streaming notes"
+      heading: "Curated library",
+      caption: "36 hand-picked series and films with live posters, essays, scores, and streaming notes"
     },
     airing: {
       heading: "Airing now",
@@ -37,6 +45,10 @@
     upcoming: {
       heading: "Upcoming releases",
       caption: "Anticipated upcoming series fetched live from MyAnimeList"
+    },
+    movies: {
+      heading: "Top anime movies",
+      caption: "Acclaimed animated feature films fetched live from MyAnimeList"
     }
   };
 
@@ -45,14 +57,21 @@
     collection: "curated",
     query: "",
     genre: "All",
+    sort: "default",
     webSearchTerm: "",
     loading: false,
+    loadingMore: false,
     error: "",
     liveFeedLoading: false,
     liveFeedError: "",
     scheduleDay: "all",
     scheduleUsingFallback: false,
     spotlightAiringAtMs: null,
+    watchlistStatus: "all",
+    user: null,
+    authReady: false,
+    authBusy: false,
+    cloudNotice: "",
     lastTrigger: null,
     activeDialogId: null,
     activePosterUrl: ""
@@ -62,7 +81,11 @@
   var collectionCache = {
     curated: ANIME.slice()
   };
+  var collectionMeta = {
+    curated: { page: 1, hasNext: false }
+  };
   var searchCache = {};
+  var searchMeta = {};
   var detailLoaded = {};
   var picturesCache = {};
   var picturesLoading = {};
@@ -70,6 +93,7 @@
   var airingSchedule = null;
   var countdownTimerId = null;
   var watchlist = [];
+  var cloudBound = false;
 
   for (var i = 0; i < ANIME.length; i++) {
     animeRegistry[ANIME[i].id] = ANIME[i];
@@ -82,6 +106,7 @@
     tabFeed: document.getElementById("tab-feed"),
     tabWatchlist: document.getElementById("tab-watchlist"),
     watchlistCount: document.getElementById("watchlist-count"),
+    authSlot: document.getElementById("auth-slot"),
     themeToggle: document.getElementById("theme-toggle"),
     viewDiscover: document.getElementById("view-discover"),
     viewFeed: document.getElementById("view-feed"),
@@ -92,9 +117,12 @@
     resultCount: document.getElementById("result-count"),
     searchForm: document.getElementById("search-form"),
     searchInput: document.getElementById("search-input"),
+    sortSelect: document.getElementById("sort-select"),
     genreChips: document.getElementById("genre-chips"),
     statusBanner: document.getElementById("status-banner"),
     animeGrid: document.getElementById("anime-grid"),
+    loadMoreWrap: document.getElementById("load-more-wrap"),
+    loadMoreBtn: document.getElementById("load-more-btn"),
     emptyState: document.getElementById("empty-state"),
     emptyTitle: document.getElementById("empty-title"),
     emptyCopy: document.getElementById("empty-copy"),
@@ -107,8 +135,13 @@
     feedList: document.getElementById("feed-list"),
     liveFeedList: document.getElementById("live-feed-list"),
     refreshSeasonBtn: document.getElementById("refresh-season-btn"),
+    accountBanner: document.getElementById("account-banner"),
+    watchlistNotice: document.getElementById("watchlist-notice"),
+    watchlistStatusFilters: document.getElementById("watchlist-status-filters"),
     watchlistGrid: document.getElementById("watchlist-grid"),
     watchlistEmpty: document.getElementById("watchlist-empty"),
+    watchlistEmptyTitle: document.getElementById("watchlist-empty-title"),
+    watchlistEmptyCopy: document.getElementById("watchlist-empty-copy"),
     watchlistBrowseBtn: document.getElementById("watchlist-browse-btn"),
     dialog: document.getElementById("detail-dialog"),
     dialogContent: document.getElementById("dialog-content"),
@@ -264,7 +297,7 @@
     }
 
     var query =
-      "query ($malIds: [Int]) { Page(page: 1, perPage: 30) { media(idMal_in: $malIds, type: ANIME) { idMal coverImage { extraLarge large } bannerImage trailer { id site } } } }";
+      "query ($malIds: [Int]) { Page(page: 1, perPage: 50) { media(idMal_in: $malIds, type: ANIME) { idMal coverImage { extraLarge large } bannerImage trailer { id site } } } }";
 
     return fetch(ANILIST_API, {
       method: "POST",
@@ -428,9 +461,66 @@
     els.root.setAttribute("data-theme", next);
     saveTheme(next);
     syncThemeButton();
+    if (state.user && window.AniPickCloud) {
+      window.AniPickCloud.updateTheme(next).catch(function (err) {
+        handleCloudError(err);
+      });
+    }
   }
 
-  /* Watchlist persistence */
+  /* Watchlist & personal tracking persistence (guest localStorage + cloud Firestore when signed in) */
+  function normalizeWatchlistEntry(entry) {
+    if (!entry || !entry.id) {
+      return null;
+    }
+    var base = animeRegistry[entry.id] || entry;
+    var merged = {
+      id: base.id,
+      malId: base.malId || entry.malId || null,
+      title: base.title || entry.title || "Untitled",
+      year: base.year != null ? base.year : entry.year != null ? entry.year : "TBA",
+      type: base.type || entry.type || "TV",
+      episodes: base.episodes != null ? base.episodes : entry.episodes != null ? entry.episodes : null,
+      status: base.status || entry.status || "Finished",
+      score: typeof base.score === "number" ? base.score : typeof entry.score === "number" ? entry.score : null,
+      studio: base.studio || entry.studio || "Studio TBA",
+      genres: Array.isArray(base.genres) && base.genres.length > 0 ? base.genres.slice() : Array.isArray(entry.genres) ? entry.genres.slice() : ["Anime"],
+      swatch: base.swatch || entry.swatch || pickSwatchForId(base.id),
+      imageUrl: base.imageUrl || entry.imageUrl || "",
+      bannerImage: base.bannerImage || entry.bannerImage || "",
+      synopsis: base.synopsis || entry.synopsis || "Saved in your personal watchlist.",
+      why: base.why || entry.why || "Saved in your personal watchlist.",
+      services: Array.isArray(base.services) && base.services.length > 0 ? base.services.slice() : Array.isArray(entry.services) ? entry.services.slice() : ["Crunchyroll"],
+      streamingLinks: base.streamingLinks || entry.streamingLinks || [],
+      trailerUrl: base.trailerUrl || entry.trailerUrl || "",
+      malUrl: base.malUrl || entry.malUrl || "",
+      watchStatus:
+        entry.watchStatus === "watching" ||
+        entry.watchStatus === "completed" ||
+        entry.watchStatus === "dropped"
+          ? entry.watchStatus
+          : "plan",
+      userRating:
+        typeof entry.userRating === "number" && entry.userRating >= 1 && entry.userRating <= 10
+          ? Math.floor(entry.userRating)
+          : 0,
+      episodesWatched:
+        typeof entry.episodesWatched === "number" && entry.episodesWatched >= 0
+          ? Math.floor(entry.episodesWatched)
+          : 0,
+      notes: typeof entry.notes === "string" ? entry.notes.slice(0, 500) : ""
+    };
+    applyCachedArtworkToItem(merged);
+    if (!animeRegistry[merged.id]) {
+      animeRegistry[merged.id] = merged;
+    } else {
+      if (!animeRegistry[merged.id].imageUrl && merged.imageUrl) {
+        animeRegistry[merged.id].imageUrl = merged.imageUrl;
+      }
+    }
+    return merged;
+  }
+
   function loadWatchlist() {
     try {
       var raw = localStorage.getItem(WATCHLIST_KEY);
@@ -441,33 +531,36 @@
       if (!Array.isArray(parsed)) {
         return [];
       }
+      var normalized = [];
       for (var i = 0; i < parsed.length; i++) {
-        if (parsed[i] && parsed[i].id) {
-          applyCachedArtworkToItem(parsed[i]);
-          if (!animeRegistry[parsed[i].id]) {
-            animeRegistry[parsed[i].id] = parsed[i];
-          }
+        var clean = normalizeWatchlistEntry(parsed[i]);
+        if (clean) {
+          normalized.push(clean);
         }
       }
-      return parsed;
+      return normalized;
     } catch (e) {
       return [];
     }
   }
 
-  function persistWatchlist() {
+  function persistWatchlistLocal() {
     try {
       localStorage.setItem(WATCHLIST_KEY, JSON.stringify(watchlist));
     } catch (e) {}
   }
 
-  function isInWatchlist(animeId) {
+  function getWatchlistEntry(animeId) {
     for (var i = 0; i < watchlist.length; i++) {
       if (watchlist[i].id === animeId) {
-        return true;
+        return watchlist[i];
       }
     }
-    return false;
+    return null;
+  }
+
+  function isInWatchlist(animeId) {
+    return getWatchlistEntry(animeId) !== null;
   }
 
   function syncWatchlistBadge() {
@@ -478,6 +571,23 @@
       els.watchlistCount.textContent = "";
       els.watchlistCount.hidden = true;
     }
+  }
+
+  function handleCloudError(err) {
+    var msg = err && err.message ? String(err.message) : String(err || "");
+    if (msg.indexOf("Quota exceeded") !== -1) {
+      state.cloudNotice =
+        "Daily cloud database quota has been reached. Changes remain saved locally in this browser until quota resets at midnight Pacific.";
+    } else if (msg.indexOf("popup-closed-by-user") !== -1 || msg.indexOf("cancelled-popup-request") !== -1) {
+      state.cloudNotice = "";
+    } else if (msg.indexOf("popup-blocked") !== -1) {
+      state.cloudNotice =
+        "Sign-in popup was blocked by the browser. Please allow popups for this site and try again.";
+    } else if (msg) {
+      state.cloudNotice =
+        "Could not sync with your cloud account right now. Your changes stay available in this browser.";
+    }
+    renderWatchlistNotice();
   }
 
   function toggleWatchlist(animeId) {
@@ -494,13 +604,27 @@
       }
     }
 
+    var addedEntry = null;
     if (existingIndex !== -1) {
       watchlist.splice(existingIndex, 1);
     } else {
-      watchlist.unshift(item);
+      addedEntry = normalizeWatchlistEntry(item);
+      if (addedEntry) {
+        watchlist.unshift(addedEntry);
+      }
     }
 
-    persistWatchlist();
+    if (!state.user) {
+      persistWatchlistLocal();
+    } else if (window.AniPickCloud) {
+      state.cloudNotice = "";
+      if (addedEntry) {
+        window.AniPickCloud.createWatchlistItem(addedEntry).catch(handleCloudError);
+      } else {
+        window.AniPickCloud.removeWatchlistItem(animeId).catch(handleCloudError);
+      }
+    }
+
     syncWatchlistBadge();
     renderWatchlist();
 
@@ -514,6 +638,303 @@
           : "Save to watchlist";
       }
     }
+
+    if (state.activeDialogId === animeId && isDialogOpen()) {
+      renderDialogBody(animeRegistry[animeId] || item);
+    }
+  }
+
+  function updateWatchlistTracking(animeId, patch, feedbackEl) {
+    var entry = getWatchlistEntry(animeId);
+    if (!entry) {
+      return;
+    }
+
+    if (
+      patch.watchStatus === "plan" ||
+      patch.watchStatus === "watching" ||
+      patch.watchStatus === "completed" ||
+      patch.watchStatus === "dropped"
+    ) {
+      entry.watchStatus = patch.watchStatus;
+    }
+    if (typeof patch.userRating === "number" && !isNaN(patch.userRating)) {
+      entry.userRating = Math.max(0, Math.min(10, Math.floor(patch.userRating)));
+    }
+    if (typeof patch.episodesWatched === "number" && !isNaN(patch.episodesWatched)) {
+      var maxEp = entry.episodes && entry.episodes > 0 ? entry.episodes : 5000;
+      entry.episodesWatched = Math.max(0, Math.min(maxEp, Math.floor(patch.episodesWatched)));
+    }
+    if (typeof patch.notes === "string") {
+      entry.notes = patch.notes.trim().slice(0, 500);
+    }
+
+    if (entry.watchStatus === "completed" && entry.episodes && entry.episodes > 0 && entry.episodesWatched === 0) {
+      entry.episodesWatched = entry.episodes;
+    }
+
+    if (!state.user) {
+      persistWatchlistLocal();
+      if (feedbackEl) {
+        feedbackEl.textContent = "Saved in this browser";
+      }
+    } else if (window.AniPickCloud) {
+      if (feedbackEl) {
+        feedbackEl.textContent = "Saving to your account...";
+      }
+      window.AniPickCloud.updateWatchlistTracking(animeId, {
+        watchStatus: entry.watchStatus,
+        userRating: entry.userRating,
+        episodesWatched: entry.episodesWatched,
+        notes: entry.notes
+      })
+        .then(function () {
+          if (feedbackEl) {
+            feedbackEl.textContent = "Saved to your account";
+          }
+        })
+        .catch(function (err) {
+          handleCloudError(err);
+          if (feedbackEl) {
+            feedbackEl.textContent = "Could not sync right now";
+          }
+        });
+    }
+
+    renderWatchlist();
+  }
+
+  /* Authentication UI & Cloud Sync */
+  function renderAuthHeader() {
+    if (!els.authSlot) {
+      return;
+    }
+
+    if (state.user) {
+      var initial = (state.user.displayName || "A").charAt(0).toUpperCase();
+      var avatarHtml = state.user.photoURL
+        ? '<img class="user-avatar" src="' +
+          esc(state.user.photoURL) +
+          '" alt="" referrerpolicy="no-referrer" onerror="this.remove()" />'
+        : '<span class="user-avatar-fallback" aria-hidden="true">' +
+          esc(initial) +
+          "</span>";
+      els.authSlot.innerHTML =
+        '<div class="user-account-bar">' +
+        avatarHtml +
+        '<span class="user-name">' +
+        esc(state.user.displayName) +
+        "</span>" +
+        '<button type="button" class="btn-secondary btn-compact" data-auth="signout"' +
+        (state.authBusy ? " disabled" : "") +
+        ">Sign out</button>" +
+        "</div>";
+      return;
+    }
+
+    els.authSlot.innerHTML =
+      '<button type="button" class="btn-secondary btn-compact auth-signin-btn" data-auth="signin"' +
+      (state.authBusy ? " disabled" : "") +
+      ">" +
+      '<svg class="google-mark" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path fill="currentColor" d="M21.35 11.1h-9.18v2.92h5.27c-.23 1.48-1.69 4.34-5.27 4.34-3.17 0-5.76-2.63-5.76-5.86s2.59-5.86 5.76-5.86c1.81 0 3.02.77 3.71 1.43l2.53-2.44C16.79 4.1 14.69 3.2 12.17 3.2 7.1 3.2 3 7.3 3 12.5s4.1 9.3 9.17 9.3c5.29 0 8.8-3.72 8.8-8.96 0-.6-.06-1.15-.16-1.74h.54z"></path>' +
+      "</svg>" +
+      "<span>" +
+      (state.authBusy ? "Signing in..." : "Sign in") +
+      "</span>" +
+      "</button>";
+  }
+
+  function renderAccountBanner() {
+    if (!els.accountBanner) {
+      return;
+    }
+
+    if (state.user) {
+      var watchingCount = 0;
+      var completedCount = 0;
+      for (var i = 0; i < watchlist.length; i++) {
+        if (watchlist[i].watchStatus === "watching") {
+          watchingCount++;
+        } else if (watchlist[i].watchStatus === "completed") {
+          completedCount++;
+        }
+      }
+
+      els.accountBanner.innerHTML =
+        '<div class="account-banner-copy">' +
+        '<p class="account-banner-title">Signed in as ' +
+        esc(state.user.displayName) +
+        "</p>" +
+        '<p class="account-banner-text">' +
+        esc(watchlist.length) +
+        " saved &middot; " +
+        esc(watchingCount) +
+        " watching &middot; " +
+        esc(completedCount) +
+        " completed &middot; Synced to your cloud account</p>" +
+        "</div>" +
+        '<button type="button" class="btn-secondary btn-compact" data-auth="signout">Sign out</button>';
+      return;
+    }
+
+    els.accountBanner.innerHTML =
+      '<div class="account-banner-copy">' +
+      '<p class="account-banner-title">Sync your watchlist across devices</p>' +
+      '<p class="account-banner-text">Sign in with Google to save your anime library, episode progress, ratings, personal notes, and theme preference.</p>' +
+      "</div>" +
+      '<button type="button" class="btn-primary btn-compact" data-auth="signin"' +
+      (state.authBusy ? " disabled" : "") +
+      ">Sign in with Google</button>";
+  }
+
+  function renderWatchlistNotice() {
+    if (!els.watchlistNotice) {
+      return;
+    }
+    if (!state.cloudNotice) {
+      els.watchlistNotice.hidden = true;
+      els.watchlistNotice.innerHTML = "";
+      return;
+    }
+    els.watchlistNotice.innerHTML =
+      "<span>" +
+      esc(state.cloudNotice) +
+      "</span>" +
+      '<div class="status-banner-actions">' +
+      '<button type="button" class="btn-secondary btn-compact" data-action="dismiss-cloud-notice">Dismiss</button>' +
+      "</div>";
+    els.watchlistNotice.hidden = false;
+  }
+
+  function syncSignedInUserData() {
+    if (!state.user || !window.AniPickCloud) {
+      return;
+    }
+
+    var localBeforeSync = watchlist.slice();
+
+    window.AniPickCloud.ensureProfile({
+      theme: readSavedTheme() || "system",
+      defaultCollection: state.collection
+    })
+      .then(function (profile) {
+        if (profile && (profile.theme === "dark" || profile.theme === "light")) {
+          els.root.setAttribute("data-theme", profile.theme);
+          saveTheme(profile.theme);
+          syncThemeButton();
+        }
+        return window.AniPickCloud.loadWatchlist();
+      })
+      .then(function (cloudItems) {
+        var cloudList = [];
+        var cloudIds = {};
+        for (var i = 0; i < cloudItems.length; i++) {
+          var clean = normalizeWatchlistEntry(cloudItems[i]);
+          if (clean) {
+            cloudList.push(clean);
+            cloudIds[clean.id] = true;
+          }
+        }
+
+        /* Merge any guest localStorage titles into cloud watchlist on sign-in */
+        var toUpload = [];
+        for (var j = 0; j < localBeforeSync.length && toUpload.length < 25; j++) {
+          var localItem = localBeforeSync[j];
+          if (localItem && localItem.id && !cloudIds[localItem.id]) {
+            cloudList.unshift(localItem);
+            cloudIds[localItem.id] = true;
+            toUpload.push(localItem);
+          }
+        }
+
+        watchlist = cloudList;
+        state.cloudNotice = "";
+        syncWatchlistBadge();
+        renderWatchlist();
+        renderHero();
+        if (state.activeDialogId && isDialogOpen()) {
+          renderDialogBody(animeRegistry[state.activeDialogId]);
+        }
+
+        for (var k = 0; k < toUpload.length; k++) {
+          window.AniPickCloud.createWatchlistItem(toUpload[k]).catch(handleCloudError);
+        }
+
+        batchHydrateArtworkFromAniList(watchlist, function () {
+          renderWatchlist();
+        });
+      })
+      .catch(function (err) {
+        handleCloudError(err);
+      });
+  }
+
+  function bindCloudBridge() {
+    if (cloudBound || !window.AniPickCloud) {
+      return;
+    }
+    cloudBound = true;
+
+    window.AniPickCloud.onAuthChange(function (user, ready) {
+      var prevUid = state.user ? state.user.uid : null;
+      var nextUid = user ? user.uid : null;
+      state.user = user;
+      state.authReady = Boolean(ready);
+      state.authBusy = false;
+
+      renderAuthHeader();
+      renderAccountBanner();
+
+      if (nextUid && nextUid !== prevUid) {
+        syncSignedInUserData();
+      } else if (!nextUid && prevUid) {
+        watchlist = loadWatchlist();
+        state.watchlistStatus = "all";
+        state.cloudNotice = "";
+        syncWatchlistBadge();
+        renderWatchlist();
+        renderHero();
+        if (state.activeDialogId && isDialogOpen()) {
+          renderDialogBody(animeRegistry[state.activeDialogId]);
+        }
+      }
+    });
+  }
+
+  function triggerSignIn() {
+    if (!window.AniPickCloud || !window.AniPickCloud.isAvailable()) {
+      state.cloudNotice =
+        "Cloud sign-in is initializing or unavailable. Your watchlist continues to save in this browser.";
+      renderWatchlistNotice();
+      return;
+    }
+    state.authBusy = true;
+    state.cloudNotice = "";
+    renderAuthHeader();
+    renderAccountBanner();
+    renderWatchlistNotice();
+
+    window.AniPickCloud.signIn()
+      .catch(function (err) {
+        state.authBusy = false;
+        renderAuthHeader();
+        renderAccountBanner();
+        handleCloudError(err);
+      });
+  }
+
+  function triggerSignOut() {
+    if (!window.AniPickCloud) {
+      return;
+    }
+    state.authBusy = true;
+    renderAuthHeader();
+    window.AniPickCloud.signOut().catch(function (err) {
+      state.authBusy = false;
+      renderAuthHeader();
+      handleCloudError(err);
+    });
   }
 
   /* Live Jikan (MyAnimeList) API integration */
@@ -677,46 +1098,77 @@
     });
   }
 
-  function loadCollectionFromWeb(collectionKey, forceRefresh) {
+  function getCollectionEndpoint(collectionKey, page) {
+    var pageNum = page || 1;
+    if (collectionKey === "top") {
+      return "/top/anime?sfw=true&limit=24&page=" + pageNum;
+    }
+    if (collectionKey === "upcoming") {
+      return "/seasons/upcoming?sfw=true&limit=24&page=" + pageNum;
+    }
+    if (collectionKey === "movies") {
+      return "/top/anime?type=movie&sfw=true&limit=24&page=" + pageNum;
+    }
+    return "/seasons/now?sfw=true&limit=24&page=" + pageNum;
+  }
+
+  function loadCollectionFromWeb(collectionKey, forceRefresh, appendNextPage) {
     if (collectionKey === "curated") {
       state.loading = false;
+      state.loadingMore = false;
       state.error = "";
       renderDiscoverCatalog();
       return Promise.resolve(collectionCache.curated);
     }
 
-    if (!forceRefresh && collectionCache[collectionKey]) {
+    if (!forceRefresh && !appendNextPage && collectionCache[collectionKey]) {
       state.loading = false;
+      state.loadingMore = false;
       state.error = "";
       renderDiscoverCatalog();
       return Promise.resolve(collectionCache[collectionKey]);
     }
 
-    var endpoint = "/seasons/now?sfw=true&limit=12";
-    if (collectionKey === "top") {
-      endpoint = "/top/anime?sfw=true&limit=12";
-    } else if (collectionKey === "upcoming") {
-      endpoint = "/seasons/upcoming?sfw=true&limit=12";
-    }
+    var currentMeta = collectionMeta[collectionKey] || { page: 0, hasNext: false };
+    var targetPage = appendNextPage ? currentMeta.page + 1 : 1;
+    var endpoint = getCollectionEndpoint(collectionKey, targetPage);
 
-    state.loading = true;
+    if (appendNextPage) {
+      state.loadingMore = true;
+    } else {
+      state.loading = true;
+    }
     state.error = "";
     renderDiscoverCatalog();
 
     return fetchJikanJson(endpoint)
       .then(function (payload) {
         var rawItems = Array.isArray(payload.data) ? payload.data : [];
+        var baseList = appendNextPage && collectionCache[collectionKey]
+          ? collectionCache[collectionKey].slice()
+          : [];
         var seen = {};
-        var normalized = [];
+        for (var b = 0; b < baseList.length; b++) {
+          seen[baseList[b].id] = true;
+        }
+        var newlyAdded = [];
         for (var i = 0; i < rawItems.length; i++) {
           var item = normalizeJikanAnime(rawItems[i]);
           if (!seen[item.id]) {
             seen[item.id] = true;
-            normalized.push(item);
+            baseList.push(item);
+            newlyAdded.push(item);
           }
         }
-        collectionCache[collectionKey] = normalized;
+        collectionCache[collectionKey] = baseList;
+        collectionMeta[collectionKey] = {
+          page: targetPage,
+          hasNext: Boolean(
+            payload.pagination && payload.pagination.has_next_page && baseList.length < 96
+          )
+        };
         state.loading = false;
+        state.loadingMore = false;
         state.error = "";
         if (state.collection === collectionKey && !state.webSearchTerm) {
           renderGenreChips();
@@ -725,17 +1177,18 @@
         if (collectionKey === "airing") {
           renderLiveFeed();
         }
-        batchHydrateArtworkFromAniList(normalized, function () {
+        batchHydrateArtworkFromAniList(newlyAdded, function () {
           if (state.activeDialogId && isDialogOpen()) {
             renderDialogBody(animeRegistry[state.activeDialogId]);
           }
         });
-        return normalized;
+        return baseList;
       })
       .catch(function () {
         state.loading = false;
+        state.loadingMore = false;
         state.error =
-          "Could not reach the live anime database right now. You can retry or browse the curated catalog.";
+          "Could not reach the live anime database right now. You can retry or browse the curated library.";
         if (state.collection === collectionKey && !state.webSearchTerm) {
           renderDiscoverCatalog();
         }
@@ -743,7 +1196,7 @@
       });
   }
 
-  function runWebSearch(term) {
+  function runWebSearch(term, appendNextPage) {
     var cleanTerm = term.trim();
     if (!cleanTerm) {
       state.webSearchTerm = "";
@@ -755,47 +1208,75 @@
     }
 
     state.webSearchTerm = cleanTerm;
-    state.genre = "All";
+    if (!appendNextPage) {
+      state.genre = "All";
+    }
     state.error = "";
 
     var cacheKey = cleanTerm.toLowerCase();
-    if (searchCache[cacheKey]) {
+    if (!appendNextPage && searchCache[cacheKey]) {
       state.loading = false;
+      state.loadingMore = false;
       renderGenreChips();
       renderDiscoverCatalog();
       return;
     }
 
-    state.loading = true;
-    renderGenreChips();
+    var currentMeta = searchMeta[cacheKey] || { page: 0, hasNext: false };
+    var targetPage = appendNextPage ? currentMeta.page + 1 : 1;
+
+    if (appendNextPage) {
+      state.loadingMore = true;
+    } else {
+      state.loading = true;
+      renderGenreChips();
+    }
     renderDiscoverCatalog();
 
     fetchJikanJson(
-      "/anime?q=" + encodeURIComponent(cleanTerm) + "&sfw=true&order_by=popularity&limit=12"
+      "/anime?q=" +
+        encodeURIComponent(cleanTerm) +
+        "&sfw=true&order_by=popularity&limit=24&page=" +
+        targetPage
     )
       .then(function (payload) {
         var rawItems = Array.isArray(payload.data) ? payload.data : [];
+        var baseList = appendNextPage && searchCache[cacheKey]
+          ? searchCache[cacheKey].slice()
+          : [];
         var seen = {};
-        var normalized = [];
+        for (var b = 0; b < baseList.length; b++) {
+          seen[baseList[b].id] = true;
+        }
+        var newlyAdded = [];
         for (var i = 0; i < rawItems.length; i++) {
           var item = normalizeJikanAnime(rawItems[i]);
           if (!seen[item.id]) {
             seen[item.id] = true;
-            normalized.push(item);
+            baseList.push(item);
+            newlyAdded.push(item);
           }
         }
-        searchCache[cacheKey] = normalized;
+        searchCache[cacheKey] = baseList;
+        searchMeta[cacheKey] = {
+          page: targetPage,
+          hasNext: Boolean(
+            payload.pagination && payload.pagination.has_next_page && baseList.length < 96
+          )
+        };
         state.loading = false;
+        state.loadingMore = false;
         if (state.webSearchTerm.toLowerCase() === cacheKey) {
           renderGenreChips();
           renderDiscoverCatalog();
         }
-        batchHydrateArtworkFromAniList(normalized);
+        batchHydrateArtworkFromAniList(newlyAdded);
       })
       .catch(function () {
         state.loading = false;
+        state.loadingMore = false;
         state.error =
-          "Live web search is temporarily unavailable. Local filtering still works on the curated catalog.";
+          "Live web search is temporarily unavailable. Local filtering still works on the curated library.";
         renderDiscoverCatalog();
       });
   }
@@ -1023,7 +1504,7 @@
     var q = state.webSearchTerm ? "" : state.query.trim().toLowerCase();
     var selectedGenre = state.genre;
 
-    return list.filter(function (item) {
+    var filtered = list.filter(function (item) {
       if (selectedGenre !== "All" && item.genres.indexOf(selectedGenre) === -1) {
         return false;
       }
@@ -1041,14 +1522,51 @@
       ).toLowerCase();
       return haystack.indexOf(q) !== -1;
     });
+
+    if (state.sort === "score") {
+      filtered.sort(function (a, b) {
+        return (b.score || 0) - (a.score || 0);
+      });
+    } else if (state.sort === "year-desc") {
+      filtered.sort(function (a, b) {
+        return (Number(b.year) || 0) - (Number(a.year) || 0);
+      });
+    } else if (state.sort === "title") {
+      filtered.sort(function (a, b) {
+        return String(a.title || "").localeCompare(String(b.title || ""));
+      });
+    }
+
+    return filtered;
   }
 
-  function buildCardHtml(item) {
+  function buildCardHtml(item, trackingEntry) {
     var posterHtml = item.imageUrl
       ? '<img class="card-poster" src="' +
         esc(item.imageUrl) +
         '" alt="" loading="lazy" referrerpolicy="no-referrer" onload="this.classList.add(\'is-loaded\')" onerror="this.remove()" />'
       : "";
+
+    var trackingHtml = "";
+    if (trackingEntry) {
+      var statusLabel = WATCH_STATUS_LABELS[trackingEntry.watchStatus] || "Plan to watch";
+      var epText =
+        item.episodes && item.episodes > 0
+          ? trackingEntry.episodesWatched + " / " + item.episodes + " ep"
+          : trackingEntry.episodesWatched + " ep watched";
+      var ratingText =
+        trackingEntry.userRating > 0 ? "Rated " + trackingEntry.userRating + "/10" : "";
+      trackingHtml =
+        '<span class="card-tracking-meta">' +
+        '<span class="card-tracking-accent">' +
+        esc(statusLabel) +
+        "</span>" +
+        "<span>" +
+        esc(epText) +
+        (ratingText ? " &middot; " + esc(ratingText) : "") +
+        "</span>" +
+        "</span>";
+    }
 
     return (
       '<button type="button" class="anime-card" data-open="' +
@@ -1084,6 +1602,7 @@
       " &middot; " +
       esc(item.status) +
       "</span>" +
+      trackingHtml +
       '<span class="card-synopsis">' +
       esc(item.synopsis) +
       "</span>" +
@@ -1163,6 +1682,9 @@
       els.animeGrid.hidden = false;
       els.animeGrid.setAttribute("aria-busy", "true");
       els.animeGrid.innerHTML = renderSkeletons(8);
+      if (els.loadMoreWrap) {
+        els.loadMoreWrap.hidden = true;
+      }
       return;
     }
 
@@ -1176,6 +1698,9 @@
       els.animeGrid.innerHTML = "";
       els.animeGrid.hidden = true;
       els.emptyState.hidden = true;
+      if (els.loadMoreWrap) {
+        els.loadMoreWrap.hidden = true;
+      }
       return;
     }
 
@@ -1189,6 +1714,9 @@
       els.animeGrid.innerHTML = "";
       els.animeGrid.hidden = true;
       els.emptyState.hidden = false;
+      if (els.loadMoreWrap) {
+        els.loadMoreWrap.hidden = true;
+      }
 
       var hasLocalQuery = !state.webSearchTerm && state.query.trim().length > 0;
       els.emptyWebSearch.hidden = !hasLocalQuery;
@@ -1211,10 +1739,25 @@
 
     var html = "";
     for (var i = 0; i < items.length; i++) {
-      html += buildCardHtml(items[i]);
+      html += buildCardHtml(items[i], null);
     }
     els.animeGrid.innerHTML = html;
     markAlreadyLoadedImages(els.animeGrid);
+
+    if (els.loadMoreWrap && els.loadMoreBtn) {
+      var activeMeta = state.webSearchTerm
+        ? searchMeta[state.webSearchTerm.toLowerCase()]
+        : collectionMeta[state.collection];
+      var canLoadMore =
+        Boolean(activeMeta && activeMeta.hasNext) &&
+        state.genre === "All" &&
+        (!state.query.trim() || Boolean(state.webSearchTerm));
+      els.loadMoreWrap.hidden = !canLoadMore;
+      els.loadMoreBtn.disabled = state.loadingMore;
+      els.loadMoreBtn.textContent = state.loadingMore
+        ? "Loading more titles..."
+        : "Load more titles";
+    }
   }
 
   /* Daily feed rendering */
@@ -1993,13 +2536,84 @@
   }
 
   /* Watchlist rendering */
-  function renderWatchlist() {
-    syncWatchlistBadge();
+  function renderWatchlistStatusFilters() {
+    if (!els.watchlistStatusFilters) {
+      return;
+    }
+    if (watchlist.length === 0) {
+      els.watchlistStatusFilters.hidden = true;
+      els.watchlistStatusFilters.innerHTML = "";
+      return;
+    }
+    els.watchlistStatusFilters.hidden = false;
+    var statuses = ["all", "watching", "plan", "completed", "dropped"];
+    var html = "";
+    for (var i = 0; i < statuses.length; i++) {
+      var st = statuses[i];
+      var count = 0;
+      for (var j = 0; j < watchlist.length; j++) {
+        if (st === "all" || watchlist[j].watchStatus === st) {
+          count++;
+        }
+      }
+      html +=
+        '<button type="button" class="genre-chip" data-watchlist-status="' +
+        esc(st) +
+        '" aria-pressed="' +
+        (state.watchlistStatus === st ? "true" : "false") +
+        '">' +
+        esc(WATCH_STATUS_LABELS[st]) +
+        " (" +
+        esc(count) +
+        ")</button>";
+    }
+    els.watchlistStatusFilters.innerHTML = html;
+  }
+
+  function syncWatchlistStatusChips() {
+    if (!els.watchlistStatusFilters) {
+      return;
+    }
+    var chips = els.watchlistStatusFilters.querySelectorAll("[data-watchlist-status]");
+    for (var i = 0; i < chips.length; i++) {
+      var st = chips[i].getAttribute("data-watchlist-status");
+      chips[i].setAttribute(
+        "aria-pressed",
+        st === state.watchlistStatus ? "true" : "false"
+      );
+    }
+  }
+
+  function renderWatchlistGrid() {
+    var filtered = watchlist.filter(function (entry) {
+      return state.watchlistStatus === "all" || entry.watchStatus === state.watchlistStatus;
+    });
 
     if (watchlist.length === 0) {
       els.watchlistGrid.innerHTML = "";
       els.watchlistGrid.hidden = true;
       els.watchlistEmpty.hidden = false;
+      if (els.watchlistEmptyTitle) {
+        els.watchlistEmptyTitle.textContent = "Your watchlist is empty";
+      }
+      if (els.watchlistEmptyCopy) {
+        els.watchlistEmptyCopy.textContent =
+          "Open any title and choose Save to watchlist to track episodes, personal ratings, and notes.";
+      }
+      return;
+    }
+
+    if (filtered.length === 0) {
+      els.watchlistGrid.innerHTML = "";
+      els.watchlistGrid.hidden = true;
+      els.watchlistEmpty.hidden = false;
+      if (els.watchlistEmptyTitle) {
+        els.watchlistEmptyTitle.textContent = "No titles in this status";
+      }
+      if (els.watchlistEmptyCopy) {
+        els.watchlistEmptyCopy.textContent =
+          "Switch back to All saved or update a title's watch status from its details dialog.";
+      }
       return;
     }
 
@@ -2007,12 +2621,21 @@
     els.watchlistGrid.hidden = false;
 
     var html = "";
-    for (var i = 0; i < watchlist.length; i++) {
-      var item = animeRegistry[watchlist[i].id] || watchlist[i];
-      html += buildCardHtml(item);
+    for (var i = 0; i < filtered.length; i++) {
+      var entry = filtered[i];
+      var item = animeRegistry[entry.id] || entry;
+      html += buildCardHtml(item, entry);
     }
     els.watchlistGrid.innerHTML = html;
     markAlreadyLoadedImages(els.watchlistGrid);
+  }
+
+  function renderWatchlist() {
+    syncWatchlistBadge();
+    renderAccountBanner();
+    renderWatchlistNotice();
+    renderWatchlistStatusFilters();
+    renderWatchlistGrid();
   }
 
   /* Detail dialog */
@@ -2140,6 +2763,77 @@
         "</section>";
     }
 
+    var watchlistEntry = getWatchlistEntry(item.id);
+    var trackerHtml = "";
+    if (watchlistEntry) {
+      var maxEpAttr = item.episodes && item.episodes > 0 ? item.episodes : 5000;
+      var ratingOptions = '<option value="0"' + (watchlistEntry.userRating === 0 ? " selected" : "") + ">Unrated</option>";
+      for (var r = 10; r >= 1; r--) {
+        ratingOptions +=
+          '<option value="' +
+          r +
+          '"' +
+          (watchlistEntry.userRating === r ? " selected" : "") +
+          ">" +
+          r +
+          " / 10</option>";
+      }
+
+      trackerHtml =
+        '<section class="dialog-section">' +
+        '<h3 class="dialog-section-title">Your progress</h3>' +
+        '<div class="tracker-panel" data-tracker-root="' +
+        esc(item.id) +
+        '">' +
+        '<div class="tracker-grid">' +
+        '<div class="tracker-field">' +
+        '<label class="tracker-label" for="tracker-status">Status</label>' +
+        '<select id="tracker-status" class="tracker-input" data-tracker-field="watchStatus">' +
+        '<option value="plan"' + (watchlistEntry.watchStatus === "plan" ? " selected" : "") + ">Plan to watch</option>" +
+        '<option value="watching"' + (watchlistEntry.watchStatus === "watching" ? " selected" : "") + ">Watching</option>" +
+        '<option value="completed"' + (watchlistEntry.watchStatus === "completed" ? " selected" : "") + ">Completed</option>" +
+        '<option value="dropped"' + (watchlistEntry.watchStatus === "dropped" ? " selected" : "") + ">Dropped</option>" +
+        "</select>" +
+        "</div>" +
+        '<div class="tracker-field">' +
+        '<label class="tracker-label" for="tracker-rating">Your rating</label>' +
+        '<select id="tracker-rating" class="tracker-input" data-tracker-field="userRating">' +
+        ratingOptions +
+        "</select>" +
+        "</div>" +
+        '<div class="tracker-field">' +
+        '<label class="tracker-label" for="tracker-episodes">Episodes' +
+        (item.episodes ? " (of " + esc(item.episodes) + ")" : "") +
+        "</label>" +
+        '<div class="tracker-episode-row">' +
+        '<button type="button" class="tracker-step-btn" data-ep-step="-1" aria-label="Decrease episodes watched">&minus;</button>' +
+        '<input id="tracker-episodes" type="number" min="0" max="' +
+        esc(maxEpAttr) +
+        '" class="tracker-input tracker-episode-input" data-tracker-field="episodesWatched" value="' +
+        esc(watchlistEntry.episodesWatched) +
+        '" />' +
+        '<button type="button" class="tracker-step-btn" data-ep-step="1" aria-label="Increase episodes watched">+</button>' +
+        "</div>" +
+        "</div>" +
+        "</div>" +
+        '<div class="tracker-field">' +
+        '<label class="tracker-label" for="tracker-notes">Personal notes</label>' +
+        '<textarea id="tracker-notes" class="tracker-textarea" maxlength="500" data-tracker-field="notes" placeholder="Add episode reminders or thoughts...">' +
+        esc(watchlistEntry.notes) +
+        "</textarea>" +
+        "</div>" +
+        '<div class="tracker-footer">' +
+        '<p class="tracker-feedback" id="tracker-feedback">' +
+        (state.user ? "Synced with your Google account" : "Sign in to sync across devices") +
+        "</p>" +
+        '<button type="button" class="btn-secondary btn-compact" data-save-tracker="' +
+        esc(item.id) +
+        '">Save notes</button>' +
+        "</div>" +
+        "</div>" +
+        "</section>";
+    }
+
     els.dialogContent.innerHTML =
       bannerHtml +
       '<div class="dialog-header" style="background-color:' +
@@ -2198,6 +2892,7 @@
       "</button>" +
       extraActionsHtml +
       "</div>" +
+      trackerHtml +
       '<section class="dialog-section">' +
       '<h3 class="dialog-section-title">About</h3>' +
       '<p class="dialog-copy">' +
@@ -2395,26 +3090,133 @@
 
   els.searchForm.addEventListener("submit", function (event) {
     event.preventDefault();
-    runWebSearch(els.searchInput.value);
+    runWebSearch(els.searchInput.value, false);
   });
 
+  if (els.sortSelect) {
+    els.sortSelect.addEventListener("change", function (event) {
+      state.sort = event.target.value || "default";
+      renderDiscoverCatalog();
+    });
+  }
+
+  if (els.loadMoreBtn) {
+    els.loadMoreBtn.addEventListener("click", function () {
+      if (state.loadingMore) {
+        return;
+      }
+      if (state.webSearchTerm) {
+        runWebSearch(state.webSearchTerm, true);
+      } else {
+        loadCollectionFromWeb(state.collection, false, true);
+      }
+    });
+  }
+
   els.emptyWebSearch.addEventListener("click", function () {
-    runWebSearch(state.query);
+    runWebSearch(state.query, false);
   });
 
   els.resetFilters.addEventListener("click", function () {
     state.query = "";
     state.genre = "All";
+    state.sort = "default";
     state.webSearchTerm = "";
     state.error = "";
     els.searchInput.value = "";
+    if (els.sortSelect) {
+      els.sortSelect.value = "default";
+    }
     renderGenreChips();
     renderDiscoverCatalog();
     els.searchInput.focus();
   });
 
+  function readDialogTrackerValues(panel) {
+    var statusEl = panel.querySelector('[data-tracker-field="watchStatus"]');
+    var ratingEl = panel.querySelector('[data-tracker-field="userRating"]');
+    var epEl = panel.querySelector('[data-tracker-field="episodesWatched"]');
+    var notesEl = panel.querySelector('[data-tracker-field="notes"]');
+    return {
+      watchStatus: statusEl ? statusEl.value : "plan",
+      userRating: ratingEl ? Number(ratingEl.value) : 0,
+      episodesWatched: epEl ? Number(epEl.value) : 0,
+      notes: notesEl ? notesEl.value : ""
+    };
+  }
+
+  els.dialogContent.addEventListener("change", function (event) {
+    var field = event.target.closest("[data-tracker-field]");
+    if (!field) {
+      return;
+    }
+    var fieldName = field.getAttribute("data-tracker-field");
+    if (fieldName === "notes") {
+      return;
+    }
+    var panel = field.closest("[data-tracker-root]");
+    if (!panel) {
+      return;
+    }
+    var animeId = panel.getAttribute("data-tracker-root");
+    var values = readDialogTrackerValues(panel);
+    var feedbackEl = panel.querySelector("#tracker-feedback");
+    updateWatchlistTracking(animeId, values, feedbackEl);
+    var entry = getWatchlistEntry(animeId);
+    var epInput = panel.querySelector('[data-tracker-field="episodesWatched"]');
+    if (entry && epInput) {
+      epInput.value = String(entry.episodesWatched);
+    }
+  });
+
   /* Event delegation for interactive controls */
   document.addEventListener("click", function (event) {
+    var authBtn = event.target.closest("[data-auth]");
+    if (authBtn) {
+      var authAction = authBtn.getAttribute("data-auth");
+      if (authAction === "signin") {
+        triggerSignIn();
+      } else if (authAction === "signout") {
+        triggerSignOut();
+      }
+      return;
+    }
+
+    var stepBtn = event.target.closest("[data-ep-step]");
+    if (stepBtn) {
+      var stepPanel = stepBtn.closest("[data-tracker-root]");
+      if (stepPanel) {
+        var stepAnimeId = stepPanel.getAttribute("data-tracker-root");
+        var epInput = stepPanel.querySelector('[data-tracker-field="episodesWatched"]');
+        var delta = Number(stepBtn.getAttribute("data-ep-step")) || 0;
+        var currentVal = epInput ? Number(epInput.value) || 0 : 0;
+        var maxVal = epInput && epInput.getAttribute("max") ? Number(epInput.getAttribute("max")) : 5000;
+        var nextVal = Math.max(0, Math.min(maxVal, currentVal + delta));
+        if (epInput) {
+          epInput.value = String(nextVal);
+        }
+        var vals = readDialogTrackerValues(stepPanel);
+        vals.episodesWatched = nextVal;
+        updateWatchlistTracking(stepAnimeId, vals, stepPanel.querySelector("#tracker-feedback"));
+      }
+      return;
+    }
+
+    var saveTrackerBtn = event.target.closest("[data-save-tracker]");
+    if (saveTrackerBtn) {
+      var savePanel = saveTrackerBtn.closest("[data-tracker-root]");
+      if (savePanel) {
+        var targetAnimeId = saveTrackerBtn.getAttribute("data-save-tracker");
+        var trackerVals = readDialogTrackerValues(savePanel);
+        updateWatchlistTracking(
+          targetAnimeId,
+          trackerVals,
+          savePanel.querySelector("#tracker-feedback")
+        );
+      }
+      return;
+    }
+
     var posterBtn = event.target.closest("[data-poster]");
     if (posterBtn) {
       var selectedUrl = safeHttpUrl(posterBtn.getAttribute("data-poster"));
@@ -2443,6 +3245,17 @@
     if (watchlistBtn) {
       event.stopPropagation();
       toggleWatchlist(watchlistBtn.getAttribute("data-watchlist"));
+      return;
+    }
+
+    var watchlistFilterBtn = event.target.closest("[data-watchlist-status]");
+    if (watchlistFilterBtn) {
+      var nextStatus = watchlistFilterBtn.getAttribute("data-watchlist-status");
+      if (nextStatus && nextStatus !== state.watchlistStatus) {
+        state.watchlistStatus = nextStatus;
+        syncWatchlistStatusChips();
+        renderWatchlistGrid();
+      }
       return;
     }
 
@@ -2487,8 +3300,11 @@
         state.collection = nextCollection;
         state.genre = "All";
         state.error = "";
+        if (state.user && window.AniPickCloud) {
+          window.AniPickCloud.updateDefaultCollection(nextCollection).catch(handleCloudError);
+        }
         renderGenreChips();
-        loadCollectionFromWeb(nextCollection, false);
+        loadCollectionFromWeb(nextCollection, false, false);
       }
       return;
     }
@@ -2514,10 +3330,14 @@
       } else if (action === "retry-web") {
         if (state.webSearchTerm) {
           delete searchCache[state.webSearchTerm.toLowerCase()];
-          runWebSearch(state.webSearchTerm);
+          delete searchMeta[state.webSearchTerm.toLowerCase()];
+          runWebSearch(state.webSearchTerm, false);
         } else {
-          loadCollectionFromWeb(state.collection, true);
+          loadCollectionFromWeb(state.collection, true, false);
         }
+      } else if (action === "dismiss-cloud-notice") {
+        state.cloudNotice = "";
+        renderWatchlistNotice();
       }
       return;
     }
@@ -2556,11 +3376,14 @@
     }
   });
 
+  window.addEventListener("anipick:cloud-ready", bindCloudBridge);
+
   /* Initial render */
   loadArtworkCache();
   applyArtworkAcrossRegistry();
   watchlist = loadWatchlist();
   syncThemeButton();
+  renderAuthHeader();
   renderHero();
   renderGenreChips();
   renderDiscoverCatalog();
@@ -2568,8 +3391,9 @@
   renderLiveFeed();
   renderWatchlist();
   syncTabFromHash();
+  bindCloudBridge();
 
-  /* Batch-fetch official high-res posters and banner artwork for all curated titles in 1 request */
+  /* Batch-fetch official high-res posters and banner artwork for all 36 curated titles in 1 request */
   batchHydrateArtworkFromAniList(ANIME, function () {
     renderHero();
     if (state.collection === "curated" && !state.webSearchTerm) {

@@ -1,0 +1,288 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0 / Global Safety Net: Deny all unmatched paths by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Global Security Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function userProfileExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Pillar 2: Validation Blueprints (synchronized with firebase-blueprint.json)
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'photoURL',
+          'theme',
+          'defaultCollection',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'photoURL',
+          'theme',
+          'defaultCollection',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.photoURL is string
+        && data.photoURL.size() <= 500
+        && data.theme is string
+        && data.theme in ['light', 'dark', 'system']
+        && data.defaultCollection is string
+        && data.defaultCollection in ['curated', 'airing', 'top', 'upcoming', 'movies']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWatchlistItem(data, userId, animeId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'animeId',
+          'malId',
+          'title',
+          'year',
+          'type',
+          'episodes',
+          'status',
+          'score',
+          'studio',
+          'swatch',
+          'imageUrl',
+          'genres',
+          'services',
+          'watchStatus',
+          'userRating',
+          'episodesWatched',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'animeId',
+          'malId',
+          'title',
+          'year',
+          'type',
+          'episodes',
+          'status',
+          'score',
+          'studio',
+          'swatch',
+          'imageUrl',
+          'genres',
+          'services',
+          'watchStatus',
+          'userRating',
+          'episodesWatched',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.animeId)
+        && data.animeId == animeId
+        && data.malId is int
+        && data.malId >= 0
+        && data.malId <= 10000000
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.year is string
+        && data.year.size() >= 1
+        && data.year.size() <= 16
+        && data.type is string
+        && data.type.size() >= 1
+        && data.type.size() <= 32
+        && data.episodes is int
+        && data.episodes >= 0
+        && data.episodes <= 5000
+        && data.status is string
+        && data.status.size() >= 1
+        && data.status.size() <= 32
+        && data.score is number
+        && data.score >= 0
+        && data.score <= 10
+        && data.studio is string
+        && data.studio.size() >= 1
+        && data.studio.size() <= 120
+        && data.swatch is string
+        && data.swatch.size() == 7
+        && data.swatch.matches('^#[0-9a-fA-F]{6}$')
+        && data.imageUrl is string
+        && data.imageUrl.size() <= 500
+        && data.genres is list
+        && data.genres.size() <= 8
+        && (data.genres.size() == 0 || (data.genres[0] is string && data.genres[0].size() <= 40))
+        && data.services is list
+        && data.services.size() <= 8
+        && (data.services.size() == 0 || (data.services[0] is string && data.services[0].size() <= 60))
+        && data.watchStatus is string
+        && data.watchStatus in ['plan', 'watching', 'completed', 'dropped']
+        && data.userRating is int
+        && data.userRating >= 0
+        && data.userRating <= 10
+        && data.episodesWatched is int
+        && data.episodesWatched >= 0
+        && data.episodesWatched <= 5000
+        && data.notes is string
+        && data.notes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Named Action Helpers for UserProfile updates
+    function isThemePreferenceUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'updatedAt']);
+    }
+
+    function isCollectionPreferenceUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['defaultCollection', 'updatedAt']);
+    }
+
+    function isProfileSyncUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+    }
+
+    // Named Action Helpers for WatchlistItem updates
+    function isWatchlistTrackingUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'watchStatus',
+        'userRating',
+        'episodesWatched',
+        'notes',
+        'updatedAt'
+      ]);
+    }
+
+    function isWatchlistMetadataRefresh() {
+      return incoming().diff(existing()).affectedKeys().hasOnly([
+        'malId',
+        'title',
+        'year',
+        'type',
+        'episodes',
+        'status',
+        'score',
+        'studio',
+        'swatch',
+        'imageUrl',
+        'genres',
+        'services',
+        'updatedAt'
+      ]);
+    }
+
+    // Collection 1: Private User Profiles & Preferences (strictly owner-only, no enumeration)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isThemePreferenceUpdate()
+          || isCollectionPreferenceUpdate()
+          || isProfileSyncUpdate()
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+
+      // Collection 2: User's Personal Cloud Watchlist Subcollection (Master Gate enforced)
+      match /watchlist/{animeId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(animeId)
+          && isOwner(userId)
+          && userProfileExists(userId);
+
+        allow list: if isSignedIn()
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && userProfileExists(userId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(animeId)
+          && isOwner(userId)
+          && isValidWatchlistItem(incoming(), userId, animeId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(animeId)
+          && isOwner(userId)
+          && isValidWatchlistItem(incoming(), userId, animeId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().animeId == existing().animeId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isWatchlistTrackingUpdate()
+            || isWatchlistMetadataRefresh()
+          )
+          && userProfileExists(userId);
+
+        allow delete: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(animeId)
+          && isOwner(userId)
+          && userProfileExists(userId);
+      }
+    }
+  }
+}

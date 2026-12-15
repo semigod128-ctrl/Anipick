@@ -1,0 +1,205 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile metadata and saved UI preferences for AniPick. Strictly private to the owning user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication user UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User's display name shown in the header account menu.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional HTTPS avatar URL from Google Sign-In, or empty string.",
+          "maxLength": 500
+        },
+        "theme": {
+          "type": "string",
+          "description": "Saved light/dark theme preference.",
+          "enum": ["light", "dark", "system"]
+        },
+        "defaultCollection": {
+          "type": "string",
+          "description": "Preferred Discover catalog collection tab.",
+          "enum": ["curated", "airing", "top", "upcoming", "movies"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the user profile was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the user profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "photoURL",
+        "theme",
+        "defaultCollection",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WatchlistItem": {
+      "title": "WatchlistItem",
+      "description": "A single anime title saved in a user's personal cloud watchlist along with watch status, rating, episode progress, and personal notes.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the user who owns this watchlist entry.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "animeId": {
+          "type": "string",
+          "description": "Stable AniPick anime identifier matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "malId": {
+          "type": "integer",
+          "description": "Optional MyAnimeList numeric ID (0 if unavailable)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the anime.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "year": {
+          "type": "string",
+          "description": "Release year or TBA.",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "type": {
+          "type": "string",
+          "description": "Anime format such as TV, Movie, OVA, or ONA.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "episodes": {
+          "type": "integer",
+          "description": "Total known episodes (0 if TBA)."
+        },
+        "status": {
+          "type": "string",
+          "description": "Broadcast status such as Finished, Ongoing, or Upcoming.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "score": {
+          "type": "number",
+          "description": "Catalog score from 0 to 10 (0 if TBA)."
+        },
+        "studio": {
+          "type": "string",
+          "description": "Primary animation studio name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "swatch": {
+          "type": "string",
+          "description": "Fallback hex cover color.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Optional HTTPS poster URL, or empty string.",
+          "maxLength": 500
+        },
+        "genres": {
+          "type": "array",
+          "description": "Up to 8 genre labels (each string max 40 chars)."
+        },
+        "services": {
+          "type": "array",
+          "description": "Up to 8 streaming service names (each string max 60 chars)."
+        },
+        "watchStatus": {
+          "type": "string",
+          "description": "User's personal watch tracking status.",
+          "enum": ["plan", "watching", "completed", "dropped"]
+        },
+        "userRating": {
+          "type": "integer",
+          "description": "Personal score from 0 (unrated) to 10."
+        },
+        "episodesWatched": {
+          "type": "integer",
+          "description": "Count of episodes watched by the user (0 to 5000)."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Short personal review or episode reminder note.",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the anime was saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the watchlist entry was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "animeId",
+        "malId",
+        "title",
+        "year",
+        "type",
+        "episodes",
+        "status",
+        "score",
+        "studio",
+        "swatch",
+        "imageUrl",
+        "genres",
+        "services",
+        "watchStatus",
+        "userRating",
+        "episodesWatched",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Stores each authenticated user's preferences and profile metadata. Strictly owner-only access."
+    },
+    "/users/{userId}/watchlist/{animeId}": {
+      "schema": {
+        "$ref": "#/entities/WatchlistItem"
+      },
+      "description": "Stores an authenticated user's saved anime titles, watch status, personal rating, episode progress, and notes."
+    }
+  }
+}

@@ -164,7 +164,12 @@ body {
 .theme-ready .dialog-panel,
 .theme-ready .fact-cell,
 .theme-ready .genre-tag,
-.theme-ready .service-link {
+.theme-ready .service-link,
+.theme-ready .sort-select,
+.theme-ready .account-banner,
+.theme-ready .tracker-panel,
+.theme-ready .tracker-input,
+.theme-ready .tracker-textarea {
   transition:
     background-color var(--theme-duration) var(--ease-out),
     color var(--theme-duration) var(--ease-out),
@@ -269,6 +274,68 @@ body {
   font-size: 0.8125rem;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  flex-shrink: 0;
+}
+
+.auth-slot {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.auth-signin-btn {
+  gap: 0.45rem;
+}
+
+.google-mark {
+  flex-shrink: 0;
+}
+
+.user-account-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.user-avatar {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  display: block;
+  flex-shrink: 0;
+}
+
+.user-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background-color: var(--surface-subtle);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.user-name {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text);
 }
 
 .theme-toggle {
@@ -552,11 +619,47 @@ body {
   margin-bottom: 1.75rem;
 }
 
+.controls-top-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+}
+
 .search-form {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  flex: 1 1 360px;
   max-width: 600px;
+}
+
+.sort-control {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 190px;
+}
+
+.sort-select {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.sort-select:hover {
+  border-color: var(--border-strong);
+}
+
+.sort-select:focus {
+  border-color: var(--accent);
 }
 
 .search-label {
@@ -618,6 +721,78 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.load-more-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 2.25rem;
+}
+
+.load-more-wrap[hidden] {
+  display: none;
+}
+
+/* Watchlist account sync banner & tracking */
+.account-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.125rem 1.375rem;
+  margin-bottom: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface);
+}
+
+.account-banner-copy {
+  min-width: 0;
+}
+
+.account-banner-title {
+  margin: 0 0 0.2rem;
+  font-family: var(--font-serif);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.account-banner-text {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.watchlist-status-filters {
+  margin-bottom: 1.5rem;
+}
+
+.watchlist-status-filters[hidden] {
+  display: none;
+}
+
+.card-tracking-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-subtle);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.card-tracking-accent {
+  color: var(--accent);
 }
 
 .genre-chip {
@@ -1401,6 +1576,104 @@ body {
   color: var(--text);
 }
 
+/* Personal progress tracker inside detail dialog */
+.tracker-panel {
+  padding: 1.125rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-subtle);
+}
+
+.tracker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 0.875rem;
+}
+
+.tracker-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.tracker-label {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.tracker-input {
+  min-height: 2.375rem;
+  padding: 0.4rem 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tracker-episode-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0.35rem;
+}
+
+.tracker-episode-input {
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+}
+
+.tracker-step-btn {
+  min-width: 2.25rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tracker-step-btn:hover {
+  border-color: var(--border-strong);
+  background-color: var(--bg);
+}
+
+.tracker-textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.tracker-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  margin-top: 0.75rem;
+}
+
+.tracker-feedback {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
 .dialog-genres {
   display: flex;
   flex-wrap: wrap;
@@ -1592,6 +1865,18 @@ body {
 
   .fact-cell {
     padding: 0.75rem;
+  }
+
+  .user-name {
+    display: none;
+  }
+
+  .sort-control {
+    width: 100%;
+  }
+
+  .tracker-grid {
+    grid-template-columns: 1fr;
   }
 }
 
