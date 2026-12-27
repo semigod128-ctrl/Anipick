@@ -306,6 +306,7 @@
     watchlistClearFilters: document.getElementById("watchlist-clear-filters"),
     watchlistBrowseBtn: document.getElementById("watchlist-browse-btn"),
     openInstallBtn: document.getElementById("open-install-btn"),
+    headerInstallBtn: document.getElementById("install-app-btn"),
     openMaintenanceBtn: document.getElementById("open-maintenance-btn"),
     dialog: document.getElementById("detail-dialog"),
     dialogContent: document.getElementById("dialog-content"),
@@ -9416,6 +9417,12 @@
       '<button type="button" class="btn-secondary btn-compact" data-pwa-check-update>Check update</button>' +
       '<button type="button" class="btn-secondary btn-compact" data-pwa-clear-cache>Clear cache</button>' +
       "</div>" +
+      "</div>" +
+      '<div class="install-zip-row">' +
+      "<span>Need the source code archive?</span>" +
+      '<a class="btn-secondary btn-compact" href="' +
+      esc(safeHttpUrl("https://github.com/semigod128-ctrl/Anipick/archive/refs/heads/main.zip")) +
+      '" target="_blank" rel="noopener noreferrer">Download ZIP</a>' +
       "</div>";
   }
 
@@ -9636,6 +9643,18 @@
       openInstallDialog(els.openInstallBtn);
     });
   }
+  if (els.headerInstallBtn) {
+    els.headerInstallBtn.addEventListener("click", function () {
+      openInstallDialog(els.headerInstallBtn);
+    });
+  }
+
+  function syncHeaderInstallLabel(label) {
+    if (!els.headerInstallBtn) return;
+    var span = els.headerInstallBtn.querySelector(".install-btn-label");
+    if (span) span.textContent = label;
+    els.headerInstallBtn.setAttribute("aria-label", label);
+  }
 
   if (els.installDialog) {
     els.installDialog.addEventListener("click", function (event) {
@@ -9658,6 +9677,7 @@
     if (els.openInstallBtn) {
       els.openInstallBtn.textContent = "Install app";
     }
+    syncHeaderInstallLabel("Install app");
     if (isInstallDialogOpen()) {
       renderInstallDialog();
     }
@@ -9669,6 +9689,7 @@
     if (els.openInstallBtn) {
       els.openInstallBtn.textContent = "App installed";
     }
+    syncHeaderInstallLabel("Installed");
     if (isInstallDialogOpen()) {
       renderInstallDialog();
     }
@@ -10154,8 +10175,11 @@
   applyArtworkAcrossRegistry();
   watchlist = loadWatchlist();
   recentlyViewed = loadRecentlyViewed();
-  if (isStandaloneApp() && els.openInstallBtn) {
-    els.openInstallBtn.textContent = "App installed";
+  if (isStandaloneApp()) {
+    if (els.openInstallBtn) {
+      els.openInstallBtn.textContent = "App installed";
+    }
+    syncHeaderInstallLabel("Installed");
   }
   syncOfflineBanner();
   syncThemeButton();
