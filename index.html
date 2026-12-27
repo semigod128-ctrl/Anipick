@@ -4,11 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#faf9f6" id="meta-theme-color" />
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2324478f'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-family='Georgia,serif' font-size='34' font-weight='700' fill='%23ffffff'%3EA%3C/text%3E%3C/svg%3E"
-    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="AniPick" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>AniPick</title>
     <meta
       name="description"
@@ -119,16 +120,6 @@
 
           <button
             type="button"
-            class="theme-toggle shortcuts-header-btn"
-            id="open-shortcuts-btn"
-            aria-label="Keyboard shortcuts"
-            title="Keyboard shortcuts (?)"
-          >
-            <span aria-hidden="true" class="kbd-icon">?</span>
-          </button>
-
-          <button
-            type="button"
             class="theme-toggle"
             id="theme-toggle"
             aria-label="Switch to dark theme"
@@ -172,14 +163,21 @@
           </button>
         </div>
       </div>
-      <div class="scroll-progress-track" aria-hidden="true">
-        <div class="scroll-progress-bar" id="scroll-progress-bar"></div>
-      </div>
     </header>
 
     <main id="main" class="site-main" tabindex="-1">
       <div class="container">
         <div id="global-notice" class="global-notice" role="status" aria-live="polite" hidden></div>
+        <div id="offline-banner" class="offline-banner" role="status" aria-live="polite" hidden>
+          You are offline. Browsing cached anime and your saved watchlist on this device.
+        </div>
+        <div id="pwa-update-banner" class="pwa-update-banner" role="status" aria-live="polite" hidden>
+          <span>A newer version of AniPick is ready.</span>
+          <div class="global-notice-actions">
+            <button type="button" class="btn-primary btn-compact" id="pwa-reload-btn">Reload app</button>
+            <button type="button" class="btn-secondary btn-compact" id="pwa-dismiss-update-btn">Later</button>
+          </div>
+        </div>
 
         <section id="view-discover" class="view-section" aria-label="Discover anime">
           <section class="hero-section" aria-labelledby="pick-heading">
@@ -198,19 +196,6 @@
               </button>
             </div>
             <div id="for-you-rail" class="for-you-rail"></div>
-          </section>
-
-          <section id="recent-section" class="recent-section" aria-labelledby="recent-heading" hidden>
-            <div class="for-you-header">
-              <div>
-                <h2 id="recent-heading" class="section-heading">Recently viewed</h2>
-                <p class="source-caption">Pick up where you left off across titles you inspected</p>
-              </div>
-              <button type="button" class="btn-secondary btn-compact" id="clear-recent-btn">
-                Clear history
-              </button>
-            </div>
-            <div id="recent-rail" class="recent-rail"></div>
           </section>
 
           <section id="upcoming-section" class="upcoming-section" aria-labelledby="upcoming-heading">
@@ -234,6 +219,24 @@
               </div>
             </div>
             <div id="upcoming-rail" class="upcoming-rail" aria-live="polite"></div>
+          </section>
+
+          <section id="recently-viewed-section" class="recently-viewed-section" aria-labelledby="recently-viewed-heading" hidden>
+            <div class="for-you-header">
+              <div>
+                <h2 id="recently-viewed-heading" class="section-heading">Recently viewed</h2>
+                <p class="source-caption">Pick up where you left off on this device</p>
+              </div>
+              <div class="recent-header-actions">
+                <button type="button" class="btn-secondary btn-compact" id="toggle-recent-expand-btn" hidden>
+                  Show all
+                </button>
+                <button type="button" class="btn-secondary btn-compact" id="clear-recent-btn">
+                  Clear history
+                </button>
+              </div>
+            </div>
+            <div id="recently-viewed-rail" class="recently-viewed-rail"></div>
           </section>
 
           <section class="catalog-section" aria-labelledby="catalog-heading">
@@ -264,10 +267,7 @@
                   </button>
                 </div>
                 <button type="button" class="btn-secondary btn-compact" id="open-palette-btn" aria-label="Quick jump search">
-                  Quick jump <kbd class="inline-kbd">⌘K</kbd>
-                </button>
-                <button type="button" class="btn-secondary btn-compact" id="open-roulette-btn">
-                  Watch tonight
+                  Quick jump
                 </button>
                 <button type="button" class="btn-secondary btn-compact" id="surprise-me-btn">
                   Surprise me
@@ -430,16 +430,6 @@
                     </select>
                   </div>
                 </div>
-              </div>
-
-              <div class="mood-bar">
-                <span class="mood-bar-label" id="mood-bar-label">Mood &amp; vibe</span>
-                <div
-                  id="mood-chips"
-                  class="mood-chips"
-                  role="group"
-                  aria-labelledby="mood-bar-label"
-                ></div>
               </div>
 
               <div
@@ -631,22 +621,6 @@
               aria-label="Filter watchlist by status"
               hidden
             ></div>
-
-            <div id="watchlist-shelves-bar" class="shelves-bar" hidden>
-              <div class="shelves-chips" id="watchlist-shelves-chips" role="group" aria-label="Filter watchlist by personal shelf"></div>
-              <form id="create-shelf-form" class="create-shelf-form">
-                <label class="visually-hidden" for="new-shelf-input">New personal shelf name</label>
-                <input
-                  id="new-shelf-input"
-                  class="shelf-input"
-                  type="text"
-                  maxlength="28"
-                  placeholder="New shelf (e.g. Cozy Nights)..."
-                  autocomplete="off"
-                />
-                <button type="submit" class="btn-secondary btn-compact">Add shelf</button>
-              </form>
-            </div>
           </div>
 
           <div id="watchlist-grid" class="anime-grid"></div>
@@ -674,8 +648,8 @@
           AniPick editorial guide. Live catalog data sourced from MyAnimeList via the public Jikan API.
         </p>
         <div class="footer-links">
-          <button type="button" class="footer-link-btn" id="footer-shortcuts-btn">
-            Shortcuts <kbd class="inline-kbd">?</kbd>
+          <button type="button" class="footer-link-btn" id="open-install-btn">
+            Download app
           </button>
           <button type="button" class="footer-link-btn" id="open-maintenance-btn">
             System &amp; security
@@ -686,18 +660,6 @@
 
     <dialog id="detail-dialog" class="detail-dialog" aria-labelledby="dialog-title">
       <div id="dialog-content" class="dialog-panel"></div>
-    </dialog>
-
-    <dialog id="compare-dialog" class="detail-dialog compare-dialog" aria-labelledby="compare-title">
-      <div id="compare-content" class="dialog-panel"></div>
-    </dialog>
-
-    <dialog id="roulette-dialog" class="detail-dialog roulette-dialog" aria-labelledby="roulette-title">
-      <div id="roulette-content" class="dialog-panel"></div>
-    </dialog>
-
-    <dialog id="shortcuts-dialog" class="detail-dialog shortcuts-dialog" aria-labelledby="shortcuts-title">
-      <div id="shortcuts-content" class="dialog-panel"></div>
     </dialog>
 
     <dialog id="maintenance-dialog" class="detail-dialog maintenance-dialog" aria-labelledby="maintenance-title">
@@ -726,7 +688,7 @@
             id="palette-input"
             class="palette-input"
             type="text"
-            placeholder="Jump to any anime, watchlist title, preset, or action..."
+            placeholder="Jump to any anime, watchlist title, or action..."
             aria-label="Search titles and commands"
             autocomplete="off"
           />
@@ -742,19 +704,16 @@
       <div id="lightbox-content" class="lightbox-content"></div>
     </dialog>
 
-    <aside id="compare-tray" class="compare-tray" aria-label="Anime comparison tray" hidden></aside>
-    <div id="toast-stack" class="toast-stack" role="status" aria-live="polite" aria-atomic="false"></div>
-    <button type="button" id="back-to-top" class="back-to-top" aria-label="Scroll back to top" hidden>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="m18 15-6-6-6 6"></path>
-      </svg>
-    </button>
+    <dialog id="install-dialog" class="detail-dialog install-dialog" aria-labelledby="install-title">
+      <div id="install-content" class="dialog-panel"></div>
+    </dialog>
 
     <div id="dialog-backdrop" class="dialog-backdrop" hidden></div>
     <input type="file" id="import-watchlist-input" accept="application/json,text/xml,application/xml,.json,.xml" hidden />
 
     <script src="data.js"></script>
     <script type="module" src="/src/firebase-client.ts"></script>
+    <script type="module" src="/src/pwa.ts"></script>
     <script src="app.js"></script>
   </body>
 </html>
