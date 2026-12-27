@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#faf9f6" />
+    <title>Privacy Policy — AniPick</title>
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #faf9f6;
+        color: #1c1f26;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        line-height: 1.6;
+      }
+      header {
+        border-bottom: 1px solid #e2ddd4;
+        background: #ffffff;
+      }
+      .wrap {
+        width: min(760px, calc(100% - 2rem));
+        margin: 0 auto;
+        padding: 1.25rem 0;
+      }
+      .back {
+        color: #24478f;
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 0.92rem;
+      }
+      main.wrap {
+        padding: 2.25rem 0 3.5rem;
+      }
+      h1 {
+        margin: 0 0 0.35rem;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: clamp(1.8rem, 3vw, 2.3rem);
+        line-height: 1.2;
+      }
+      h2 {
+        margin: 1.75rem 0 0.4rem;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 1.25rem;
+      }
+      p,
+      li {
+        color: #424650;
+        font-size: 0.96rem;
+      }
+      .updated {
+        color: #6b707a;
+        font-size: 0.86rem;
+        margin-bottom: 1.5rem;
+      }
+      footer {
+        border-top: 1px solid #e2ddd4;
+        color: #6b707a;
+        font-size: 0.85rem;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #111317;
+          color: #f3f1eb;
+        }
+        header {
+          background: #181b22;
+          border-color: #2c313d;
+        }
+        footer {
+          border-color: #2c313d;
+          color: #9f9d95;
+        }
+        p,
+        li {
+          color: #c6c3ba;
+        }
+        .back {
+          color: #7ca4ff;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="back" href="/">&larr; Back to AniPick</a>
+      </div>
+    </header>
+    <main class="wrap">
+      <h1>Privacy Policy</h1>
+      <p class="updated">Last updated: December 27, 2026</p>
+
+      <p>
+        AniPick is an editorial anime discovery guide and personal watchlist. We keep data collection
+        minimal and transparent.
+      </p>
+
+      <h2>Data stored on your device</h2>
+      <ul>
+        <li>
+          <strong>Preferences &amp; history:</strong> Your theme choice, catalog layout mode, and
+          recently viewed titles are stored locally in your browser via <code>localStorage</code>.
+          You can clear recently viewed history at any time inside the app.
+        </li>
+        <li>
+          <strong>Offline cache:</strong> When installed or visited in a modern browser, a service
+          worker caches the app shell, fonts, and recently viewed artwork so AniPick remains usable
+          offline. You can clear runtime caches from the <strong>Download app</strong> dialog.
+        </li>
+      </ul>
+
+      <h2>Optional Google sign-in &amp; cloud watchlist</h2>
+      <p>
+        If you choose to sign in with Google, your account identifier, display name, email, and
+        personal watchlist entries (status, episodes watched, personal rating, and notes) are
+        stored in Firebase Authentication and Cloud Firestore solely to sync your watchlist across
+        devices. AniPick does not sell your personal data or run third-party advertising trackers.
+      </p>
+
+      <h2>External anime catalog data</h2>
+      <p>
+        Live catalog details, airing schedules, and poster images are fetched directly from public
+        anime databases (MyAnimeList via the Jikan API and AniList GraphQL). Those services receive
+        standard HTTPS requests according to their respective privacy policies.
+      </p>
+
+      <h2>Deleting your data</h2>
+      <p>
+        You can export or remove any watchlist entry inside AniPick, clear local browsing history
+        and caches from the app interface, and sign out at any time.
+      </p>
+    </main>
+    <footer>
+      <div class="wrap">AniPick — Editorial Anime Guide</div>
+    </footer>
+  </body>
+</html>

@@ -1,5 +1,3 @@
-import { registerSW } from 'virtual:pwa-register';
-
 declare global {
   interface Window {
     AniPickPWA?: {
@@ -11,75 +9,79 @@ declare global {
   }
 }
 
+function emitDiagnostic(level: 'info' | 'warn', message: string): void {
+  window.dispatchEvent(
+    new CustomEvent('anipick:diagnostic', {
+      detail: { level, source: 'pwa', message },
+    })
+  );
+}
+
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   let activeRegistration: ServiceWorkerRegistration | undefined;
 
-  const updateSW = registerSW({
-    immediate: true,
-    onNeedRefresh() {
-      window.dispatchEvent(new CustomEvent('anipick:pwa-update'));
-      window.dispatchEvent(
-        new CustomEvent('anipick:diagnostic', {
-          detail: {
-            level: 'info',
-            source: 'pwa',
-            message: 'A new version of AniPick is ready to load',
-          },
-        })
-      );
-    },
-    onOfflineReady() {
-      window.dispatchEvent(
-        new CustomEvent('anipick:diagnostic', {
-          detail: {
-            level: 'info',
-            source: 'pwa',
-            message: 'App shell cached for offline use',
-          },
-        })
-      );
-    },
-    onRegisteredSW(_swUrl, registration) {
+  const registerServiceWorker = async () => {
+    try {
+      const registration = await navigator.serviceWorker.register('/sw.js', {
+        scope: '/',
+      });
       activeRegistration = registration;
-      if (registration) {
-        window.dispatchEvent(
-          new CustomEvent('anipick:diagnostic', {
-            detail: {
-              level: 'info',
-              source: 'pwa',
-              message: 'Service worker active for install and offline caching',
-            },
-          })
-        );
+      emitDiagnostic('info', 'Service worker registered at /sw.js');
+
+      if (registration.waiting) {
+        window.dispatchEvent(new CustomEvent('anipick:pwa-update'));
       }
-    },
-    onRegisterError(error) {
-      window.dispatchEvent(
-        new CustomEvent('anipick:diagnostic', {
-          detail: {
-            level: 'warn',
-            source: 'pwa',
-            message:
-              'Service worker registration skipped: ' +
-              (error instanceof Error ? error.message : String(error)),
-          },
-        })
+
+      registration.addEventListener('updatefound', () => {
+        const installing = registration.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'installed') {
+            if (navigator.serviceWorker.controller) {
+              window.dispatchEvent(new CustomEvent('anipick:pwa-update'));
+              emitDiagnostic('info', 'A new version of AniPick is ready to load');
+            } else {
+              emitDiagnostic('info', 'App shell cached for offline use');
+            }
+          }
+        });
+      });
+    } catch (error) {
+      emitDiagnostic(
+        'warn',
+        'Service worker registration skipped: ' +
+          (error instanceof Error ? error.message : String(error))
       );
-    },
+    }
+  };
+
+  if (document.readyState === 'complete') {
+    void registerServiceWorker();
+  } else {
+    window.addEventListener('load', () => void registerServiceWorker(), { once: true });
+  }
+
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshing) return;
+    refreshing = true;
+    emitDiagnostic('info', 'Updated service worker activated');
   });
 
   window.AniPickPWA = {
     async applyUpdate() {
-      await updateSW(true);
+      const reg = activeRegistration || (await navigator.serviceWorker.getRegistration('/'));
+      if (reg?.waiting) {
+        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }
+      window.location.reload();
     },
     async checkForUpdate() {
-      if (!activeRegistration) {
-        const reg = await navigator.serviceWorker.getRegistration();
-        if (reg) activeRegistration = reg;
-      }
-      if (!activeRegistration) return false;
-      await activeRegistration.update();
-      return Boolean(activeRegistration.waiting);
+      const reg = activeRegistration || (await navigator.serviceWorker.getRegistration('/'));
+      if (!reg) return false;
+      activeRegistration = reg;
+      await reg.update();
+      return Boolean(reg.waiting);
     },
     async clearRuntimeCaches() {
       if (!('caches' in window)) return 0;
@@ -107,3 +109,5 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     },
   };
 }
+
+export {};
